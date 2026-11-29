@@ -5,6 +5,17 @@
 // Leave commented to read the RTD through a voltage divider on RTD_PIN.
 // #define USE_MAX31865
 
+// Select testing mode
+// 0 = Temperature sensing only
+// 1 = Cover sensing only
+// 2 = Both sensors
+
+#define TEST_MODE 1
+
+// Cover sensing functions
+void setupCoverSensor();
+void updateCoverSensor();
+
 #ifdef USE_MAX31865
 #include <Adafruit_MAX31865.h>   // PlatformIO: adafruit/Adafruit MAX31865 library
 #endif
@@ -161,27 +172,54 @@ void handleSerial() {
   }
 }
 
+
 void setup() {
   Serial.begin(115200);
-  analogReadResolution(12);
+
+  // Initialize temperature sensor only when needed
+  if (TEST_MODE == 0 || TEST_MODE == 2) {
+    analogReadResolution(12);
+
 #ifdef USE_MAX31865
-  rtdAmp.begin(MAX31865_2WIRE);       // M310 has 2 leads; use 3WIRE/4WIRE if you extend it that way
+    rtdAmp.begin(MAX31865_2WIRE);
 #endif
-  delay(500);
-  printMenu();
+
+    delay(500);
+    printMenu();
+  }
+
+  // Initialize cover sensor only when needed
+  if (TEST_MODE == 1 || TEST_MODE == 2) {
+    setupCoverSensor();
+  }
 }
 
 void loop() {
-  handleSerial();
 
-  if (mode == MODE_NTC || mode == MODE_BOTH) printReading("ntc", readNtcC());
-  if (mode == MODE_RTD || mode == MODE_BOTH) printReading("rtd", readRtdC());
+  // Temperature sensing
+  if (TEST_MODE == 0 || TEST_MODE == 2) {
+    handleSerial();
 
-  if (debugRaw) {
-    if (mode == MODE_NTC || mode == MODE_BOTH) printDebug("ntc", NTC_PIN, NTC_R_FIXED);
+    if (mode == MODE_NTC || mode == MODE_BOTH)
+      printReading("ntc", readNtcC());
+
+    if (mode == MODE_RTD || mode == MODE_BOTH)
+      printReading("rtd", readRtdC());
+
+    if (debugRaw) {
+      if (mode == MODE_NTC || mode == MODE_BOTH)
+        printDebug("ntc", NTC_PIN, NTC_R_FIXED);
+
 #ifndef USE_MAX31865
-    if (mode == MODE_RTD || mode == MODE_BOTH) printDebug("rtd", RTD_PIN, RTD_R_FIXED);
+      if (mode == MODE_RTD || mode == MODE_BOTH)
+        printDebug("rtd", RTD_PIN, RTD_R_FIXED);
 #endif
+    }
+  }
+
+  // Cover sensing
+  if (TEST_MODE == 1 || TEST_MODE == 2) {
+    updateCoverSensor();
   }
 
   delay(100);
