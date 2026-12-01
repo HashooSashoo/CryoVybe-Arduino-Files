@@ -4,6 +4,8 @@
 //   3                    half-second buzz, then two clicks, repeating
 //   4                    continuous buzz that adjusts its own strength to
 //                        hold the target amplitude (needs the LSM6DSOX)
+//   5                    double click, triple click, 750 ms alert, long
+//                        smooth ramp down, repeating
 //   s                    re-run the resonance sweep (when nothing is running)
 //   v + 0-100 + Enter    set strength in percent, e.g. v60 (works any time)
 //   a + um + Enter       target amplitude for mode 4, micrometres
@@ -30,6 +32,7 @@ const uint16_t CLICK_GAP_MS    = 150;   // mode 2: pause between clicks
 const uint16_t PATTERN_BUZZ_MS = 500;   // mode 3: buzz length
 const uint16_t DOUBLE_CLICK_MS = 100;   // mode 3: pause between the two clicks
 const uint16_t PATTERN_GAP_MS  = 300;   // mode 3: pause before the pattern repeats
+const uint16_t SEQUENCE_GAP_MS = 300;   // mode 5: pause before the sequence repeats
 
 // ---- Amplitude ----
 const uint16_t START_TARGET_UM = 80;    // mode 4 target, micrometres peak-to-peak
@@ -116,7 +119,7 @@ String numberDigits;
 // Reads whatever has been typed. Strength commands are handled here and
 // never interrupt a mode. Returns:
 //   'x'        stop the running mode (any other key while running)
-//   '1'-'4'    start that mode (only when nothing is running)
+//   '1'-'5'    start that mode (only when nothing is running)
 //   's'        re-run the resonance sweep (only when nothing is running)
 //   0          nothing to do
 char processInput(bool running) {
@@ -152,7 +155,7 @@ char processInput(bool running) {
     if (c == 'e' || c == 'E') { accelStreamStop(); continue; }
 
     if (running) return 'x';
-    if (c >= '1' && c <= '4') return c;
+    if (c >= '1' && c <= '5') return c;
     if (c == 's' || c == 'S') return 's';
     if (c == ' ') continue;
 
@@ -211,6 +214,23 @@ void modeBuzzThenClicks() {
     playTwoClicks();
     if (!waitForEffectOrAbort()) return;
     if (!waitOrAbort(PATTERN_GAP_MS)) return;
+  }
+}
+
+// Plays four library effects back to back, then repeats. Library effects
+// have fixed strengths, so the strength setting only turns this on (>0%)
+// or off (0%).
+void modeEffectSequence() {
+  const uint8_t seq[] = {
+    Effect::DoubleClick,
+    Effect::TripleClick,
+    Effect::Alert750ms,
+    Effect::RampDownLongSmooth,
+  };
+  while (true) {
+    if (strengthPct > 0) playSequence(seq, sizeof(seq));
+    if (!waitForEffectOrAbort(6000)) return;
+    if (!waitOrAbort(SEQUENCE_GAP_MS)) return;
   }
 }
 
@@ -299,6 +319,7 @@ void printMenu() {
   Serial.println("  2  Strong clicks");
   Serial.println("  3  Buzz, then two clicks (repeating)");
   Serial.println("  4  Hold target amplitude (auto strength, needs accelerometer)");
+  Serial.println("  5  Double click, triple click, alert, ramp down (repeating)");
   Serial.println("r / e  start / end recording the accelerometer");
 }
 
@@ -313,6 +334,7 @@ void runMode(char c) {
     case '2': modeStrongClicks();   break;
     case '3': modeBuzzThenClicks(); break;
     case '4': modeHoldAmplitude();  break;
+    case '5': modeEffectSequence(); break;
   }
   accelStop();
 
@@ -338,7 +360,7 @@ void setup() {
 void loop() {
   accelService();                       // keeps recording while idle
   char c = processInput(false);
-  if (c >= '1' && c <= '4') {
+  if (c >= '1' && c <= '5') {
     runMode(c);
     printMenu();
   } else if (c == 's') {
