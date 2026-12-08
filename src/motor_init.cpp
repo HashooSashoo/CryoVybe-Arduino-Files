@@ -23,9 +23,12 @@ Adafruit_DRV2605 drv;
 // or hits its end stops. The 8HF4's ratings are not known yet, so these are
 // cautious placeholders typical of small coin LRAs.
 //
-// First guess at the resonant frequency. Only used to help the chip lock
-// on; the resonance sweep (resonance_sweep.cpp) measures the real one.
-static const float LRA_RESONANT_HZ = 170.0f;
+// The LRA's resonant frequency. Every accelerometer recording of the 8HF4
+// (Silicon, Candela, all three modes) vibrated at 198-199 Hz. Calibration
+// and closed loop start from this, and RATED_VOLTAGE is worked out for it,
+// so the motor locks on to resonance from the first cycle. The resonance
+// sweep (resonance_sweep.cpp) still re-measures it at start-up.
+static const float LRA_RESONANT_HZ = 199.0f;
 // Maximum continuous drive voltage, volts RMS. Closed loop holds the motor
 // at this at 100% strength.
 static const float LRA_RATED_VRMS  = 2.0f;

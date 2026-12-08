@@ -387,7 +387,7 @@
         <span class="switch"><input type="checkbox" id="randomToggle"><span></span></span>
         <span class="txt">
           <b>Random mode</b>
-          <small id="randomSub">Switch modes in 1 s ×3, 1.5 s ×2, then 3 s ×1 activations, repeating</small>
+          <small id="randomSub">3 cycles × 1 s, then 2 cycles × 1.5 s, then 1 cycle × 3 s, repeating</small>
           <span class="rbar"><i id="randomBar"></i></span>
         </span>
         <span class="cd" id="randomCd"></span>
@@ -900,19 +900,19 @@ async function startMode(n) {
       previewing = true;
     }
     activeMode = n; runStart = now(); beginSegment(n);
-    if (random.on) scheduleRandom();       // every switch (auto or manual) restarts the current activation
+    if (random.on) scheduleRandom();       // every switch (auto or manual) restarts the current cycle
     render();
   } catch (e) { log('err', e.message); }
   busy = false;
 }
 
 // ---- Random mode: cycles through three timing patterns, each 3 s long ----
-// Every activation runs one vibration mode, then switches to one of the other
-// two. Pattern A: 1 s x 3, pattern B: 1.5 s x 2, pattern C: 3 s x 1, repeat.
+// Every cycle runs one vibration mode, then switches to one of the other two.
+// 3 cycles of 1 s, then 2 cycles of 1.5 s, then 1 cycle of 3 s, repeat.
 const RANDOM_PATTERNS = [
-  { name: 'A', ms: 1000, cycles: 3 },
-  { name: 'B', ms: 1500, cycles: 2 },
-  { name: 'C', ms: 3000, cycles: 1 },
+  { ms: 1000, cycles: 3 },
+  { ms: 1500, cycles: 2 },
+  { ms: 3000, cycles: 1 },
 ];
 const RANDOM_STEPS = RANDOM_PATTERNS.flatMap(p =>
   Array.from({ length: p.cycles }, (_, k) => ({ ...p, k: k + 1 })));
@@ -924,7 +924,7 @@ function randomDwell() { return RANDOM_STEPS[random.i].ms; }
 function showRandomStep() {
   const st = RANDOM_STEPS[random.i];
   $('randomSub').textContent = random.on
-    ? `Pattern ${st.name}: ${st.ms / 1000} s activation ${st.k} of ${st.cycles}`
+    ? `${st.cycles} ${st.cycles === 1 ? 'cycle' : 'cycles'} × ${st.ms / 1000} s · cycle ${st.k} of ${st.cycles}`
     : RANDOM_SUB_IDLE;
 }
 
@@ -952,7 +952,7 @@ function setRandom(on) {
   $('randomToggle').checked = on;
   $('randomCard').classList.toggle('on', on);
   clearTimeout(random.timer);
-  random.i = 0;                            // always start at pattern A, activation 1
+  random.i = 0;                            // always start at 3 cycles x 1 s, cycle 1
   if (on) {
     log('sys', 'Random mode on');
     if (activeMode) scheduleRandom(); else randomStep(false);
