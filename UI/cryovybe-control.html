@@ -387,7 +387,7 @@
         <span class="switch"><input type="checkbox" id="randomToggle"><span></span></span>
         <span class="txt">
           <b>Random mode</b>
-          <small id="randomSub">Every 3 s, switch to one of the other two modes</small>
+          <small id="randomSub">Switch modes in 1 s ×3, 1.5 s ×2, then 3 s ×1 activations, repeating</small>
           <span class="rbar"><i id="randomBar"></i></span>
         </span>
         <span class="cd" id="randomCd"></span>
@@ -900,25 +900,46 @@ async function startMode(n) {
       previewing = true;
     }
     activeMode = n; runStart = now(); beginSegment(n);
-    if (random.on) scheduleRandom();       // every switch (auto or manual) restarts the 3 s
+    if (random.on) scheduleRandom();       // every switch (auto or manual) restarts the current activation
     render();
   } catch (e) { log('err', e.message); }
   busy = false;
 }
 
-// ---- Random mode: every RANDOM_MS, jump to one of the two other modes ----
-const RANDOM_MS = 3000;
-const random = { on: false, timer: null, next: 0 };
+// ---- Random mode: cycles through three timing patterns, each 3 s long ----
+// Every activation runs one vibration mode, then switches to one of the other
+// two. Pattern A: 1 s x 3, pattern B: 1.5 s x 2, pattern C: 3 s x 1, repeat.
+const RANDOM_PATTERNS = [
+  { name: 'A', ms: 1000, cycles: 3 },
+  { name: 'B', ms: 1500, cycles: 2 },
+  { name: 'C', ms: 3000, cycles: 1 },
+];
+const RANDOM_STEPS = RANDOM_PATTERNS.flatMap(p =>
+  Array.from({ length: p.cycles }, (_, k) => ({ ...p, k: k + 1 })));
+const random = { on: false, timer: null, next: 0, i: 0 };
+const RANDOM_SUB_IDLE = $('randomSub').textContent;
+
+function randomDwell() { return RANDOM_STEPS[random.i].ms; }
+
+function showRandomStep() {
+  const st = RANDOM_STEPS[random.i];
+  $('randomSub').textContent = random.on
+    ? `Pattern ${st.name}: ${st.ms / 1000} s activation ${st.k} of ${st.cycles}`
+    : RANDOM_SUB_IDLE;
+}
 
 function scheduleRandom() {
   clearTimeout(random.timer);
-  random.next = now() + RANDOM_MS;
-  random.timer = setTimeout(randomStep, RANDOM_MS);
+  const ms = randomDwell();
+  random.next = now() + ms;
+  random.timer = setTimeout(randomStep, ms);
+  showRandomStep();
 }
 
-async function randomStep() {
+async function randomStep(advance = true) {
   if (!random.on) return;
-  if (busy) { random.timer = setTimeout(randomStep, 50); return; }
+  if (busy) { random.timer = setTimeout(() => randomStep(advance), 50); return; }
+  if (advance) random.i = (random.i + 1) % RANDOM_STEPS.length;
   const others = [1, 2, 3].filter(m => m !== activeMode);
   const pick = others[Math.floor(Math.random() * others.length)];
   await startMode(pick);
@@ -931,11 +952,13 @@ function setRandom(on) {
   $('randomToggle').checked = on;
   $('randomCard').classList.toggle('on', on);
   clearTimeout(random.timer);
+  random.i = 0;                            // always start at pattern A, activation 1
   if (on) {
     log('sys', 'Random mode on');
-    if (activeMode) scheduleRandom(); else randomStep();
+    if (activeMode) scheduleRandom(); else randomStep(false);
   } else {
     random.next = 0;
+    showRandomStep();
     if (was) log('sys', 'Random mode off');
   }
 }
@@ -1825,7 +1848,7 @@ function frame() {
   if (random.on && random.next) {
     const left = Math.max(0, random.next - tNow);
     $('randomCd').textContent = (left / 1000).toFixed(1) + ' s';
-    $('randomBar').style.width = (100 - left / RANDOM_MS * 100) + '%';
+    $('randomBar').style.width = (100 - left / randomDwell() * 100) + '%';
   }
   if (tNow - lastMeasUi > 250) { lastMeasUi = tNow; renderMeas(); }
   if (rec.on) renderRecLive();
