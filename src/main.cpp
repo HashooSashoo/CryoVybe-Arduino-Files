@@ -1,9 +1,7 @@
 // Mode menu over Serial (115200 baud).
-//   1                    3 cycles of 1 s buzz, repeating
-//   2                    2 cycles of 1.5 s buzz, repeating
-//   3                    1 cycle of 3 s buzz, repeating
-//                        (each cycle is followed by a short pause, and each
-//                        set of cycles by a longer one; see the timings below)
+//   1                    continuous buzz 13% below resonance (169 Hz)
+//   2                    continuous buzz at resonance (195 Hz)
+//   3                    continuous buzz 13% above resonance (221 Hz)
 //   4                    continuous buzz that adjusts its own strength to
 //                        hold the target amplitude (needs the LSM6DSOX)
 //   s                    re-run the resonance sweep (when nothing is running)
@@ -15,9 +13,9 @@
 //                        sample as @RAW lines (works any time, motor on or off)
 // Any other key ends the running mode and returns to this menu.
 //
-// Maximum-amplitude build: the frequency is not adjustable. At start-up a
-// resonance sweep (resonance_sweep.cpp) measures, with the accelerometer,
-// which drive moves the device the most, and every buzz uses that. Strength
+// Three-frequency build: modes 1-3 buzz at the fixed frequencies in MODE_HZ.
+// At start-up a resonance sweep (resonance_sweep.cpp) measures, with the
+// accelerometer, which drive moves the device the most; mode 4 uses that. Strength
 // starts at 100%; the voltage limits in motor_init.cpp set what 100% means.
 // While a mode runs, the LSM6DSOX (if connected) streams @ACC / @WAV readings.
 
@@ -27,16 +25,17 @@
 #include "accel_meter.h"
 #include "resonance_sweep.h"
 
-// ---- Timing for the modes (tweak to taste) ----
-// Modes 1-3 buzz at the drive found by the resonance sweep, in cycles.
-struct CycleMode { uint16_t onMs; uint8_t cycles; };
-const CycleMode CYCLE_MODES[3] = {
-  {1000, 3},                            // mode 1: 3 cycles of 1 s
-  {1500, 2},                            // mode 2: 2 cycles of 1.5 s
-  {3000, 1},                            // mode 3: 1 cycle of 3 s
+// ---- Frequencies for modes 1-3 ----
+// From the averaged spectrum of the last recording: the LRA peaks at
+// 194.9 Hz, so the other two modes sit 13% below and above it. Open-loop
+// LRA drive can only make 1e6 / (n x 98.46 us) Hz, so these are the
+// nearest it can do (periods 60, 52 and 46). The accelerometer reads them
+// about 0.2% lower: ~168.9, ~194.9 and ~220.3 Hz.
+const float MODE_HZ[3] = {
+  169.3f,                               // mode 1: 13% below the peak
+  195.3f,                               // mode 2: the peak (resonance)
+  220.8f,                               // mode 3: 13% above the peak
 };
-const uint16_t CYCLE_PAUSE_MS = 200;    // gap between cycles in a set
-const uint16_t SET_PAUSE_MS   = 100;    // gap between modes (and before a set repeats)
 
 // ---- Amplitude ----
 const uint16_t START_TARGET_UM = 80;    // mode 4 target, micrometres peak-to-peak
@@ -166,18 +165,13 @@ bool waitOrAbort(uint16_t ms) {
 
 // ---- Modes ----
 
-// Buzzes onMs, pauses, `cycles` times, then pauses longer and repeats.
-void modeCycles(const CycleMode &m) {
-  while (true) {
-    for (uint8_t k = 1; k <= m.cycles; k++) {
-      Serial.print("@CYC ");              // for the control panel: cycle k of n
-      Serial.print(k); Serial.print(' '); Serial.println(m.cycles);
-      buzzOn();
-      if (!waitOrAbort(m.onMs)) return;
-      buzzOff();
-      if (!waitOrAbort(k < m.cycles ? CYCLE_PAUSE_MS : SET_PAUSE_MS)) return;
-    }
-  }
+// Buzzes continuously at a fixed frequency until stopped.
+void modeFixedFrequency(float hz) {
+  float actual = setDriveFrequency(hz);
+  Serial.print("@FREQ ");                 // for the control panel
+  Serial.println(actual, 1);
+  buzzOn();
+  while (!stopRequested()) accelIdle(5);
 }
 
 // Buzzes at the set frequency and nudges the strength after each
@@ -261,9 +255,9 @@ void printMenu() {
   Serial.print(targetUm);
   Serial.println(" um p-p   (a + number + Enter)");
   Serial.println("Select a mode (any other key stops it):");
-  Serial.println("  1  3 cycles x 1 s (repeating)");
-  Serial.println("  2  2 cycles x 1.5 s (repeating)");
-  Serial.println("  3  1 cycle x 3 s (repeating)");
+  Serial.println("  1  169 Hz, 13% below resonance (continuous)");
+  Serial.println("  2  195 Hz, resonance (continuous)");
+  Serial.println("  3  221 Hz, 13% above resonance (continuous)");
   Serial.println("  4  Hold target amplitude (auto strength, needs accelerometer)");
   Serial.println("r / e  start / end recording the accelerometer");
 }
@@ -277,12 +271,13 @@ void runMode(char c) {
   switch (c) {
     case '1':
     case '2':
-    case '3': modeCycles(CYCLE_MODES[c - '1']); break;
+    case '3': modeFixedFrequency(MODE_HZ[c - '1']); break;
     case '4': modeHoldAmplitude();  break;
   }
   accelStop();
 
   buzzOff();
+  setDriveFrequency(bestDriveHz());     // modes 1-3 set their own; put back the sweep's
   Serial.println("Stopped.");
 }
 

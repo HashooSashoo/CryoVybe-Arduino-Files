@@ -387,7 +387,7 @@
         <span class="switch"><input type="checkbox" id="randomToggle"><span></span></span>
         <span class="txt">
           <b>Random mode</b>
-          <small id="randomSub">After each set of cycles, switch to one of the other two modes</small>
+          <small id="randomSub">Every 3 s, switch to one of the other two frequencies</small>
           <span class="rbar"><i id="randomBar"></i></span>
         </span>
         <span class="cd" id="randomCd"></span>
@@ -487,31 +487,17 @@
 // ---------------------------------------------------------------------------
 // Mode definitions (match src/main.cpp on the zaks_edits_for_vibration branch)
 // ---------------------------------------------------------------------------
-// Must match CYCLE_MODES, CYCLE_PAUSE_MS and SET_PAUSE_MS in src/main.cpp
-const CYCLE_PAUSE_MS = 200, SET_PAUSE_MS = 100;
-
-function cycleMode(onMs, cycles) {
-  const setMs = cycles * onMs + (cycles - 1) * CYCLE_PAUSE_MS + SET_PAUSE_MS;
-  const s = onMs / 1000;
-  return {
-    onMs, cycles, setMs,
-    name: `${cycles} ${cycles === 1 ? 'cycle' : 'cycles'} × ${s} s`,
-    desc: `${s} s buzz at resonance${cycles > 1 ? `, ${CYCLE_PAUSE_MS / 1000} s pause, ${cycles} times` : ''}, then ${SET_PAUSE_MS / 1000} s rest. Repeats.`,
-    env: t => {
-      const p = t % setMs;
-      for (let k = 0; k < cycles; k++) {
-        const c = p - k * (onMs + CYCLE_PAUSE_MS);
-        if (c >= 0 && c < onMs) return Math.min(1, c / 30, (onMs - c) / 30);
-      }
-      return 0;
-    },
-  };
+// Must match MODE_HZ in src/main.cpp. The board can only make certain
+// frequencies near here, so these are the nearest to 13% either side of the
+// 194.9 Hz peak.
+function freqMode(hz, desc) {
+  return { hz, name: `${hz.toFixed(1)} Hz`, desc, env: t => Math.min(1, t / 30) };
 }
 
 const MODES = {
-  1: cycleMode(1000, 3),
-  2: cycleMode(1500, 2),
-  3: cycleMode(3000, 1),
+  1: freqMode(169.3, '13% below resonance. Continuous buzz until stopped.'),
+  2: freqMode(195.3, 'Resonance peak. Continuous buzz until stopped.'),
+  3: freqMode(220.8, '13% above resonance. Continuous buzz until stopped.'),
 };
 
 // ---------------------------------------------------------------------------
@@ -547,11 +533,11 @@ function envAt(T) {
 // UI building
 // ---------------------------------------------------------------------------
 function glyph(mode) {   // tiny envelope sketch for each mode card
-  const W = 200, H = 34, span = MODES[mode].setMs;
+  const W = 200, H = 34, span = 1100;
   let d = '';
   for (let x = 0; x <= W; x += 1) {
     const e = MODES[mode].env(x / W * span + 1);
-    const y = H / 2 - e * (H / 2 - 3) * Math.sin(x * 2.4);
+    const y = H / 2 - e * (H / 2 - 3) * Math.sin(x * MODES[mode].hz / 195.3 * 0.9);
     d += (x ? 'L' : 'M') + x + ' ' + y.toFixed(1);
   }
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -699,11 +685,6 @@ function handleLine(line) {
   }
   if (line.startsWith('@ACC ')) { handleAcc(line.slice(5)); return; }
   if (line.startsWith('@WAV ')) { handleWav(line.slice(5)); return; }
-  if (line.startsWith('@CYC ')) {               // cycle k of n in the running mode
-    const [k, n] = line.slice(5).split(' ').map(Number);
-    if (activeMode) $('nowSub').textContent = `Mode ${activeMode} · cycle ${k} of ${n}`;
-    return;
-  }
   if (line.startsWith('@STR ')) { const v = parseInt(line.slice(5), 10); if (!isNaN(v) && !draggingStrength) showStrength(v); return; }
   log('rx', line);
   let m;
@@ -911,27 +892,22 @@ async function startMode(n) {
   busy = false;
 }
 
-// ---- Random mode: when a mode finishes its set of cycles, jump to one of
-// the other two at random ----
+// ---- Random mode: every RANDOM_MS, jump to one of the other two frequencies ----
+const RANDOM_MS = 3000;
 const random = { on: false, timer: null, next: 0, dwell: 0 };
 const RANDOM_SUB_IDLE = $('randomSub').textContent;
 
-// Switch during the gap after the set's last cycle, a little before it ends,
-// so the gap between modes stays about SET_PAUSE_MS (USB adds a few ms)
-const SWITCH_EARLY_MS = 20;
-function randomDwell(mode) {
-  return MODES[mode].setMs - SWITCH_EARLY_MS;
-}
+function randomDwell() { return RANDOM_MS; }
 
 function showRandomStep() {
   $('randomSub').textContent = random.on && activeMode
-    ? `Now: ${MODES[activeMode].name} · switches after its ${MODES[activeMode].cycles === 1 ? 'cycle' : 'cycles'}`
+    ? `Now: ${MODES[activeMode].name} · switches every ${RANDOM_MS / 1000} s`
     : RANDOM_SUB_IDLE;
 }
 
 function scheduleRandom() {
   clearTimeout(random.timer);
-  random.dwell = randomDwell(activeMode);
+  random.dwell = randomDwell();
   random.next = now() + random.dwell;
   random.timer = setTimeout(randomStep, random.dwell);
   showRandomStep();
