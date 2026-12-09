@@ -35,8 +35,8 @@ const CycleMode CYCLE_MODES[3] = {
   {1500, 2},                            // mode 2: 2 cycles of 1.5 s
   {3000, 1},                            // mode 3: 1 cycle of 3 s
 };
-const uint16_t CYCLE_PAUSE_MS = 500;    // pause between cycles in a set
-const uint16_t SET_PAUSE_MS   = 1500;   // pause before the set repeats
+const uint16_t CYCLE_PAUSE_MS = 200;    // gap between cycles in a set
+const uint16_t SET_PAUSE_MS   = 100;    // gap between modes (and before a set repeats)
 
 // ---- Amplitude ----
 const uint16_t START_TARGET_UM = 80;    // mode 4 target, micrometres peak-to-peak

@@ -488,7 +488,7 @@
 // Mode definitions (match src/main.cpp on the zaks_edits_for_vibration branch)
 // ---------------------------------------------------------------------------
 // Must match CYCLE_MODES, CYCLE_PAUSE_MS and SET_PAUSE_MS in src/main.cpp
-const CYCLE_PAUSE_MS = 500, SET_PAUSE_MS = 1500;
+const CYCLE_PAUSE_MS = 200, SET_PAUSE_MS = 100;
 
 function cycleMode(onMs, cycles) {
   const setMs = cycles * onMs + (cycles - 1) * CYCLE_PAUSE_MS + SET_PAUSE_MS;
@@ -897,7 +897,9 @@ async function startMode(n) {
   busy = true;
   try {
     if (port) {
-      if (activeMode) { await send(' ', '(stop)'); await sleep(250); }
+      // The firmware stops on the space and then reads the mode digit from
+      // its buffer, so both go together: no extra gap between modes.
+      if (activeMode) await send(' ', '(stop)');
       await send(String(n), `mode ${n}`);
     } else {
       previewing = true;
@@ -914,10 +916,11 @@ async function startMode(n) {
 const random = { on: false, timer: null, next: 0, dwell: 0 };
 const RANDOM_SUB_IDLE = $('randomSub').textContent;
 
-// Switch after the set's last cycle and its first half-second of rest
+// Switch during the gap after the set's last cycle, a little before it ends,
+// so the gap between modes stays about SET_PAUSE_MS (USB adds a few ms)
+const SWITCH_EARLY_MS = 20;
 function randomDwell(mode) {
-  const m = MODES[mode];
-  return m.cycles * (m.onMs + CYCLE_PAUSE_MS);
+  return MODES[mode].setMs - SWITCH_EARLY_MS;
 }
 
 function showRandomStep() {
