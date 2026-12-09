@@ -1,7 +1,9 @@
 // Mode menu over Serial (115200 baud).
-//   1                    continuous buzz
-//   2                    strong clicks in succession
-//   3                    half-second buzz, then two clicks, repeating
+//   1                    3 cycles of 1 s buzz, repeating
+//   2                    2 cycles of 1.5 s buzz, repeating
+//   3                    1 cycle of 3 s buzz, repeating
+//                        (each cycle is followed by a short pause, and each
+//                        set of cycles by a longer one; see the timings below)
 //   4                    continuous buzz that adjusts its own strength to
 //                        hold the target amplitude (needs the LSM6DSOX)
 //   s                    re-run the resonance sweep (when nothing is running)
@@ -26,10 +28,15 @@
 #include "resonance_sweep.h"
 
 // ---- Timing for the modes (tweak to taste) ----
-const uint16_t CLICK_GAP_MS    = 150;   // mode 2: pause between clicks
-const uint16_t PATTERN_BUZZ_MS = 500;   // mode 3: buzz length
-const uint16_t DOUBLE_CLICK_MS = 100;   // mode 3: pause between the two clicks
-const uint16_t PATTERN_GAP_MS  = 300;   // mode 3: pause before the pattern repeats
+// Modes 1-3 buzz at the drive found by the resonance sweep, in cycles.
+struct CycleMode { uint16_t onMs; uint8_t cycles; };
+const CycleMode CYCLE_MODES[3] = {
+  {1000, 3},                            // mode 1: 3 cycles of 1 s
+  {1500, 2},                            // mode 2: 2 cycles of 1.5 s
+  {3000, 1},                            // mode 3: 1 cycle of 3 s
+};
+const uint16_t CYCLE_PAUSE_MS = 500;    // pause between cycles in a set
+const uint16_t SET_PAUSE_MS   = 1500;   // pause before the set repeats
 
 // ---- Amplitude ----
 const uint16_t START_TARGET_UM = 80;    // mode 4 target, micrometres peak-to-peak
@@ -53,15 +60,6 @@ uint8_t buzzLevel() {
   return (uint8_t)((strengthPct * 127 + 50) / 100);
 }
 
-// Clicks come from TI's effect library, which has them at fixed strengths,
-// so pick the closest: Strong Click 100%, 80%, 60% or 30%.
-uint8_t clickEffect() {
-  if (strengthPct >= 90) return Effect::StrongClick;   // 1:  100%
-  if (strengthPct >= 70) return 18;                    // 18: Strong Click 2 - 80%
-  if (strengthPct >= 45) return 19;                    // 19: Strong Click 3 - 60%
-  return 20;                                           // 20: Strong Click 4 - 30%
-}
-
 void buzzOn() {
   buzzActive = true;
   if (strengthPct > 0) startBuzz(buzzLevel());
@@ -71,17 +69,6 @@ void buzzOn() {
 void buzzOff() {
   buzzActive = false;
   stopMotor();
-}
-
-void playClick() {
-  if (strengthPct > 0) playEffect(clickEffect());
-}
-
-void playTwoClicks() {
-  if (strengthPct == 0) return;
-  const uint8_t c = clickEffect();
-  const uint8_t twoClicks[] = {c, waitMs(DOUBLE_CLICK_MS), c};
-  playSequence(twoClicks, 3);
 }
 
 void setStrength(int pct) {
@@ -177,40 +164,19 @@ bool waitOrAbort(uint16_t ms) {
   return true;
 }
 
-// Waits for the current effect to finish. Returns false if the mode should stop.
-bool waitForEffectOrAbort(uint16_t timeoutMs = 3000) {
-  unsigned long start = millis();
-  while (isPlaying() && millis() - start < timeoutMs) {
-    if (stopRequested()) return false;
-    accelIdle(5);
-  }
-  return true;
-}
-
 // ---- Modes ----
 
-void modeContinuousBuzz() {
-  buzzOn();
-  while (!stopRequested()) accelIdle(5);
-}
-
-void modeStrongClicks() {
+// Buzzes onMs, pauses, `cycles` times, then pauses longer and repeats.
+void modeCycles(const CycleMode &m) {
   while (true) {
-    playClick();
-    if (!waitForEffectOrAbort()) return;
-    if (!waitOrAbort(CLICK_GAP_MS)) return;
-  }
-}
-
-void modeBuzzThenClicks() {
-  while (true) {
-    buzzOn();
-    if (!waitOrAbort(PATTERN_BUZZ_MS)) return;
-    buzzOff();
-
-    playTwoClicks();
-    if (!waitForEffectOrAbort()) return;
-    if (!waitOrAbort(PATTERN_GAP_MS)) return;
+    for (uint8_t k = 1; k <= m.cycles; k++) {
+      Serial.print("@CYC ");              // for the control panel: cycle k of n
+      Serial.print(k); Serial.print(' '); Serial.println(m.cycles);
+      buzzOn();
+      if (!waitOrAbort(m.onMs)) return;
+      buzzOff();
+      if (!waitOrAbort(k < m.cycles ? CYCLE_PAUSE_MS : SET_PAUSE_MS)) return;
+    }
   }
 }
 
@@ -295,9 +261,9 @@ void printMenu() {
   Serial.print(targetUm);
   Serial.println(" um p-p   (a + number + Enter)");
   Serial.println("Select a mode (any other key stops it):");
-  Serial.println("  1  Continuous buzz");
-  Serial.println("  2  Strong clicks");
-  Serial.println("  3  Buzz, then two clicks (repeating)");
+  Serial.println("  1  3 cycles x 1 s (repeating)");
+  Serial.println("  2  2 cycles x 1.5 s (repeating)");
+  Serial.println("  3  1 cycle x 3 s (repeating)");
   Serial.println("  4  Hold target amplitude (auto strength, needs accelerometer)");
   Serial.println("r / e  start / end recording the accelerometer");
 }
@@ -309,9 +275,9 @@ void runMode(char c) {
 
   accelStart();
   switch (c) {
-    case '1': modeContinuousBuzz(); break;
-    case '2': modeStrongClicks();   break;
-    case '3': modeBuzzThenClicks(); break;
+    case '1':
+    case '2':
+    case '3': modeCycles(CYCLE_MODES[c - '1']); break;
     case '4': modeHoldAmplitude();  break;
   }
   accelStop();

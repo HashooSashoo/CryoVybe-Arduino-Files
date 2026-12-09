@@ -387,7 +387,7 @@
         <span class="switch"><input type="checkbox" id="randomToggle"><span></span></span>
         <span class="txt">
           <b>Random mode</b>
-          <small id="randomSub">3 cycles × 1 s, then 2 cycles × 1.5 s, then 1 cycle × 3 s, repeating</small>
+          <small id="randomSub">After each set of cycles, switch to one of the other two modes</small>
           <span class="rbar"><i id="randomBar"></i></span>
         </span>
         <span class="cd" id="randomCd"></span>
@@ -395,7 +395,7 @@
       <section class="card strength">
         <div class="strength-head"><label class="label" for="strength">Strength</label><b id="strVal">100%</b></div>
         <input type="range" id="strength" min="0" max="100" step="5" value="100">
-        <div class="strength-foot"><span>Off</span><span>Clicks step through 30 · 60 · 80 · 100%</span><span>Max</span></div>
+        <div class="strength-foot"><span>Off</span><span>Buzz strength</span><span>Max</span></div>
       </section>
       <button class="stop" id="stopBtn" disabled>Stop motor</button>
       <div class="hint">Shortcuts: <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> start a mode · <kbd>X</kbd> random mode · <kbd>+</kbd> <kbd>−</kbd> strength · <kbd>Space</kbd> stop · <kbd>R</kbd> start / stop recording</div>
@@ -487,33 +487,31 @@
 // ---------------------------------------------------------------------------
 // Mode definitions (match src/main.cpp on the zaks_edits_for_vibration branch)
 // ---------------------------------------------------------------------------
-const CLICK_GAP_MS = 150, PATTERN_BUZZ_MS = 500, DOUBLE_CLICK_MS = 100, PATTERN_GAP_MS = 300;
-const CLICK_MS = 50;   // approximate length of the library's Strong Click
+// Must match CYCLE_MODES, CYCLE_PAUSE_MS and SET_PAUSE_MS in src/main.cpp
+const CYCLE_PAUSE_MS = 500, SET_PAUSE_MS = 1500;
 
-function click(p) {                       // sharp attack, fast decay
-  if (p < 0 || p > CLICK_MS) return 0;
-  return p < 4 ? p / 4 : Math.exp(-(p - 4) / 13);
+function cycleMode(onMs, cycles) {
+  const setMs = cycles * onMs + (cycles - 1) * CYCLE_PAUSE_MS + SET_PAUSE_MS;
+  const s = onMs / 1000;
+  return {
+    onMs, cycles, setMs,
+    name: `${cycles} ${cycles === 1 ? 'cycle' : 'cycles'} × ${s} s`,
+    desc: `${s} s buzz at resonance${cycles > 1 ? `, ${CYCLE_PAUSE_MS / 1000} s pause, ${cycles} times` : ''}, then ${SET_PAUSE_MS / 1000} s rest. Repeats.`,
+    env: t => {
+      const p = t % setMs;
+      for (let k = 0; k < cycles; k++) {
+        const c = p - k * (onMs + CYCLE_PAUSE_MS);
+        if (c >= 0 && c < onMs) return Math.min(1, c / 30, (onMs - c) / 30);
+      }
+      return 0;
+    },
+  };
 }
 
 const MODES = {
-  1: {
-    name: 'Continuous buzz', desc: 'Steady full-strength vibration until stopped.',
-    env: t => Math.min(1, t / 30),
-  },
-  2: {
-    name: 'Strong clicks', desc: `Sharp clicks, one every ${CLICK_MS + CLICK_GAP_MS} ms.`,
-    env: t => click(t % (CLICK_MS + CLICK_GAP_MS)),
-  },
-  3: {
-    name: 'Buzz + double click', desc: 'Half-second buzz, then two clicks, repeating.',
-    env: t => {
-      const period = PATTERN_BUZZ_MS + CLICK_MS + DOUBLE_CLICK_MS + CLICK_MS + PATTERN_GAP_MS;
-      const p = t % period;
-      if (p < PATTERN_BUZZ_MS) return Math.min(1, p / 25);
-      const c1 = PATTERN_BUZZ_MS, c2 = c1 + CLICK_MS + DOUBLE_CLICK_MS;
-      return Math.max(click(p - c1), click(p - c2));
-    },
-  },
+  1: cycleMode(1000, 3),
+  2: cycleMode(1500, 2),
+  3: cycleMode(3000, 1),
 };
 
 // ---------------------------------------------------------------------------
@@ -549,11 +547,11 @@ function envAt(T) {
 // UI building
 // ---------------------------------------------------------------------------
 function glyph(mode) {   // tiny envelope sketch for each mode card
-  const W = 200, H = 34, span = mode === 3 ? 2100 : 1100;
+  const W = 200, H = 34, span = MODES[mode].setMs;
   let d = '';
   for (let x = 0; x <= W; x += 1) {
     const e = MODES[mode].env(x / W * span + 1);
-    const y = H / 2 - e * (H / 2 - 3) * Math.sin(x * 0.9);
+    const y = H / 2 - e * (H / 2 - 3) * Math.sin(x * 2.4);
     d += (x ? 'L' : 'M') + x + ' ' + y.toFixed(1);
   }
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -701,6 +699,11 @@ function handleLine(line) {
   }
   if (line.startsWith('@ACC ')) { handleAcc(line.slice(5)); return; }
   if (line.startsWith('@WAV ')) { handleWav(line.slice(5)); return; }
+  if (line.startsWith('@CYC ')) {               // cycle k of n in the running mode
+    const [k, n] = line.slice(5).split(' ').map(Number);
+    if (activeMode) $('nowSub').textContent = `Mode ${activeMode} · cycle ${k} of ${n}`;
+    return;
+  }
   if (line.startsWith('@STR ')) { const v = parseInt(line.slice(5), 10); if (!isNaN(v) && !draggingStrength) showStrength(v); return; }
   log('rx', line);
   let m;
@@ -900,46 +903,40 @@ async function startMode(n) {
       previewing = true;
     }
     activeMode = n; runStart = now(); beginSegment(n);
-    if (random.on) scheduleRandom();       // every switch (auto or manual) restarts the current cycle
+    if (random.on) scheduleRandom();       // every switch (auto or manual) restarts the timer for the new mode
     render();
   } catch (e) { log('err', e.message); }
   busy = false;
 }
 
-// ---- Random mode: cycles through three timing patterns, each 3 s long ----
-// Every cycle runs one vibration mode, then switches to one of the other two.
-// 3 cycles of 1 s, then 2 cycles of 1.5 s, then 1 cycle of 3 s, repeat.
-const RANDOM_PATTERNS = [
-  { ms: 1000, cycles: 3 },
-  { ms: 1500, cycles: 2 },
-  { ms: 3000, cycles: 1 },
-];
-const RANDOM_STEPS = RANDOM_PATTERNS.flatMap(p =>
-  Array.from({ length: p.cycles }, (_, k) => ({ ...p, k: k + 1 })));
-const random = { on: false, timer: null, next: 0, i: 0 };
+// ---- Random mode: when a mode finishes its set of cycles, jump to one of
+// the other two at random ----
+const random = { on: false, timer: null, next: 0, dwell: 0 };
 const RANDOM_SUB_IDLE = $('randomSub').textContent;
 
-function randomDwell() { return RANDOM_STEPS[random.i].ms; }
+// Switch after the set's last cycle and its first half-second of rest
+function randomDwell(mode) {
+  const m = MODES[mode];
+  return m.cycles * (m.onMs + CYCLE_PAUSE_MS);
+}
 
 function showRandomStep() {
-  const st = RANDOM_STEPS[random.i];
-  $('randomSub').textContent = random.on
-    ? `${st.cycles} ${st.cycles === 1 ? 'cycle' : 'cycles'} × ${st.ms / 1000} s · cycle ${st.k} of ${st.cycles}`
+  $('randomSub').textContent = random.on && activeMode
+    ? `Now: ${MODES[activeMode].name} · switches after its ${MODES[activeMode].cycles === 1 ? 'cycle' : 'cycles'}`
     : RANDOM_SUB_IDLE;
 }
 
 function scheduleRandom() {
   clearTimeout(random.timer);
-  const ms = randomDwell();
-  random.next = now() + ms;
-  random.timer = setTimeout(randomStep, ms);
+  random.dwell = randomDwell(activeMode);
+  random.next = now() + random.dwell;
+  random.timer = setTimeout(randomStep, random.dwell);
   showRandomStep();
 }
 
-async function randomStep(advance = true) {
+async function randomStep() {
   if (!random.on) return;
-  if (busy) { random.timer = setTimeout(() => randomStep(advance), 50); return; }
-  if (advance) random.i = (random.i + 1) % RANDOM_STEPS.length;
+  if (busy) { random.timer = setTimeout(randomStep, 50); return; }
   const others = [1, 2, 3].filter(m => m !== activeMode);
   const pick = others[Math.floor(Math.random() * others.length)];
   await startMode(pick);
@@ -952,10 +949,9 @@ function setRandom(on) {
   $('randomToggle').checked = on;
   $('randomCard').classList.toggle('on', on);
   clearTimeout(random.timer);
-  random.i = 0;                            // always start at 3 cycles x 1 s, cycle 1
   if (on) {
     log('sys', 'Random mode on');
-    if (activeMode) scheduleRandom(); else randomStep(false);
+    if (activeMode) scheduleRandom(); else randomStep();
   } else {
     random.next = 0;
     showRandomStep();
@@ -1848,7 +1844,7 @@ function frame() {
   if (random.on && random.next) {
     const left = Math.max(0, random.next - tNow);
     $('randomCd').textContent = (left / 1000).toFixed(1) + ' s';
-    $('randomBar').style.width = (100 - left / randomDwell() * 100) + '%';
+    $('randomBar').style.width = (100 - left / random.dwell * 100) + '%';
   }
   if (tNow - lastMeasUi > 250) { lastMeasUi = tNow; renderMeas(); }
   if (rec.on) renderRecLive();
