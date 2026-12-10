@@ -473,6 +473,7 @@
         <div class="stat"><span class="label">Active mode</span><b id="stMode">—</b></div>
         <div class="stat"><span class="label">Run time</span><b class="mono" id="stTime">00:00.0</b></div>
         <div class="stat"><span class="label">Calibration</span><b id="stCal">—</b></div>
+        <div class="stat"><span class="label">Cover</span><b id="stCover">—</b></div>
       </section>
       <section class="card temp">
         <div class="temp-head">
@@ -697,6 +698,7 @@ function render() {
   renderMeas();
   renderRec();
   renderTemp();
+  renderCover();
 }
 
 // ---------------------------------------------------------------------------
@@ -807,6 +809,7 @@ function handleLine(line) {
   }
   if (line.startsWith('@ACC ')) { handleAcc(line.slice(5)); return; }
   if (line.startsWith('@WAV ')) { handleWav(line.slice(5)); return; }
+  if (line.startsWith('@COVER ')) { cover.on = line.slice(7).trim() === '1'; cover.last = now(); renderCover(); return; }
   if (line.startsWith('@TEMP ')) { handleTemp(line.slice(6)); return; }
   if (line.startsWith('@FREQ ')) { const v = parseFloat(line.slice(6)); if (!isNaN(v) && !draggingFreq) showFreq(v); return; }
   if (line.startsWith('@STR ')) { const v = parseInt(line.slice(5), 10); if (!isNaN(v) && !draggingStrength) showStrength(v); return; }
@@ -1042,6 +1045,20 @@ document.querySelectorAll('.temp .units .chip').forEach(b => b.onclick = () => {
   try { localStorage.setItem(TEMP_UNIT_KEY, temp.unit); } catch (_) {}
   renderTemp();
 });
+
+// ---------------------------------------------------------------------------
+// Cover switch (@COVER 1/0 from src/main.cpp, on change and every 2 s)
+// ---------------------------------------------------------------------------
+const COVER_STALE_MS = 5000;
+const cover = { on: false, last: 0 };
+
+function renderCover() {
+  const el = $('stCover');
+  if (!port) { el.textContent = '—'; el.className = ''; }
+  else if (!cover.last || now() - cover.last > COVER_STALE_MS) { el.textContent = 'No data'; el.className = 'warn'; }
+  else if (cover.on) { el.textContent = 'Cover detected'; el.className = 'ok'; }
+  else { el.textContent = 'No cover'; el.className = 'bad'; }
+}
 
 // ---------------------------------------------------------------------------
 // Drive frequency (f<Hz> commands, f0 = closed loop; firmware replies with @FREQ)
@@ -2137,7 +2154,7 @@ function frame() {
     $('cmCd').textContent = (left / 1000).toFixed(1) + ' s';
     $('cmBar').style.width = (100 - left / CUSTOM_MS * 100) + '%';
   }
-  if (tNow - lastMeasUi > 250) { lastMeasUi = tNow; renderMeas(); renderTemp(); }
+  if (tNow - lastMeasUi > 250) { lastMeasUi = tNow; renderMeas(); renderTemp(); renderCover(); }
   if (rec.on) renderRecLive();
   requestAnimationFrame(frame);
 }

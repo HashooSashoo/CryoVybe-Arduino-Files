@@ -1,8 +1,10 @@
+// Cover sensing. See cover_sensing.h.
 
 #include <Arduino.h>
+#include "cover_sensing.h"
 
 // here this is pin D5 (digital 5)
-const int coverPin = 5;
+const int coverPin = 5;   // external linkage via the extern declaration in the header
 
 bool previousCoverState = false;
 bool firstReading = true;

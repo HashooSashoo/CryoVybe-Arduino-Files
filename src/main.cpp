@@ -26,6 +26,8 @@
 // The NTC thermistor (thermistor_sensing.cpp) is read every TEMP_PERIOD_MS,
 // running or not, and sent as "@TEMP ntc=<°C>" ("nan" on a sensor error) for
 // the control panel. The thermistor's own text menu is not used here.
+// The cover switch on D5 (cover_sensing.cpp) is sent as "@COVER 1" / "@COVER 0"
+// when it changes and every COVER_REPEAT_MS. It does not affect the motor.
 
 #include <Arduino.h>
 #include "motor_init.h"
@@ -33,6 +35,7 @@
 #include "accel_meter.h"
 #include "resonance_sweep.h"
 #include "thermistor_sensing.h"
+#include "cover_sensing.h"
 
 // ---- Timing for the modes (tweak to taste) ----
 const uint16_t CLICK_GAP_MS    = 150;   // mode 2: pause between clicks
@@ -55,6 +58,29 @@ uint8_t strengthPct = START_STRENGTH;
 bool buzzActive = false;                // true while a mode wants a continuous buzz
 
 void printMenu();
+
+// ---- Cover ----
+const uint16_t COVER_DEBOUNCE_MS = 30;   // a change must hold this long
+const uint16_t COVER_REPEAT_MS   = 2000; // resend so a panel that connects late sees it
+bool coverState = false, coverRaw = false;
+unsigned long coverChangedMs = 0, coverSentMs = 0;
+bool coverSentOnce = false;
+
+// Reads the cover switch and reports it on a (debounced) change or every
+// COVER_REPEAT_MS. Call often.
+void serviceCover() {
+  bool raw = isCoverDetected();
+  unsigned long t = millis();
+  if (raw != coverRaw) { coverRaw = raw; coverChangedMs = t; }
+  bool changed = coverRaw != coverState && t - coverChangedMs >= COVER_DEBOUNCE_MS;
+  if (changed) coverState = coverRaw;
+  if (changed || !coverSentOnce || t - coverSentMs >= COVER_REPEAT_MS) {
+    coverSentOnce = true;
+    coverSentMs = t;
+    Serial.print("@COVER ");              // for the control panel: 1 = detected
+    Serial.println(coverState ? 1 : 0);
+  }
+}
 
 // ---- Temperature ----
 const uint16_t TEMP_PERIOD_MS = 500;
@@ -203,6 +229,7 @@ char processInput(bool running) {
 
 bool stopRequested() {
   serviceTemperature();
+  serviceCover();
   return processInput(true) == 'x';
 }
 
@@ -389,6 +416,8 @@ void setup() {
   Serial.println("DRV2605L ready.");
   initAccel();
   initThermistor();
+  setupCoverSensor();
+  coverState = coverRaw = isCoverDetected();
   runSweep();
   Serial.print("@STR ");
   Serial.println(strengthPct);
@@ -398,6 +427,7 @@ void setup() {
 void loop() {
   accelService();                       // keeps recording while idle
   serviceTemperature();
+  serviceCover();
   char c = processInput(false);
   if (c >= '1' && c <= '5') {
     runMode(c);
