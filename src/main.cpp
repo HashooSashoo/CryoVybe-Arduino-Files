@@ -6,6 +6,8 @@
 //                        hold the target amplitude (needs the LSM6DSOX)
 //   5                    double click, triple click, 750 ms alert, long
 //                        smooth ramp down, repeating
+//   6                    cover mode: continuous buzz only while the cover is
+//                        on; pauses when it comes off, resumes when it's back
 //   s                    re-run the resonance sweep (when nothing is running)
 //   f + Hz + Enter       drive frequency, e.g. f150 (works any time, applies
 //                        straight away); f0 = closed loop, tracking resonance
@@ -27,7 +29,8 @@
 // running or not, and sent as "@TEMP ntc=<°C>" ("nan" on a sensor error) for
 // the control panel. The thermistor's own text menu is not used here.
 // The cover switch on D5 (cover_sensing.cpp) is sent as "@COVER 1" / "@COVER 0"
-// when it changes and every COVER_REPEAT_MS. It does not affect the motor.
+// when it changes and every COVER_REPEAT_MS. Without the cover nothing buzzes:
+// modes 1-5 and the sweep won't start, and stop if it comes off; mode 6 pauses.
 
 #include <Arduino.h>
 #include "motor_init.h"
@@ -65,6 +68,7 @@ const uint16_t COVER_REPEAT_MS   = 2000; // resend so a panel that connects late
 bool coverState = false, coverRaw = false;
 unsigned long coverChangedMs = 0, coverSentMs = 0;
 bool coverSentOnce = false;
+bool coverModeRunning = false;           // mode 6 handles a missing cover itself
 
 // Reads the cover switch and reports it on a (debounced) change or every
 // COVER_REPEAT_MS. Call often.
@@ -178,7 +182,7 @@ String numberDigits;
 // Reads whatever has been typed. Strength commands are handled here and
 // never interrupt a mode. Returns:
 //   'x'        stop the running mode (any other key while running)
-//   '1'-'5'    start that mode (only when nothing is running)
+//   '1'-'6'    start that mode (only when nothing is running)
 //   's'        re-run the resonance sweep (only when nothing is running)
 //   0          nothing to do
 char processInput(bool running) {
@@ -216,7 +220,7 @@ char processInput(bool running) {
     if (c == 'e' || c == 'E') { accelStreamStop(); continue; }
 
     if (running) return 'x';
-    if (c >= '1' && c <= '5') return c;
+    if (c >= '1' && c <= '6') return c;
     if (c == 's' || c == 'S') return 's';
     if (c == ' ') continue;
 
@@ -230,6 +234,10 @@ char processInput(bool running) {
 bool stopRequested() {
   serviceTemperature();
   serviceCover();
+  if (!coverState && !coverModeRunning) {
+    Serial.println("Cover removed: stopping.");
+    return true;
+  }
   return processInput(true) == 'x';
 }
 
@@ -294,6 +302,22 @@ void modeEffectSequence() {
     if (strengthPct > 0) playSequence(seq, sizeof(seq));
     if (!waitForEffectOrAbort(6000)) return;
     if (!waitOrAbort(SEQUENCE_GAP_MS)) return;
+  }
+}
+
+// Continuous buzz while the cover is on; pauses while it is off.
+void modeCoverBuzz() {
+  bool on = false;
+  if (!coverState) Serial.println("Waiting for the cover...");
+  while (!stopRequested()) {
+    if (coverState && !on) {
+      buzzOn(); on = true;
+      Serial.println("Cover on: buzzing.");
+    } else if (!coverState && on) {
+      buzzOff(); on = false;
+      Serial.println("Cover off: paused until it is back.");
+    }
+    accelIdle(5);
   }
 }
 
@@ -384,6 +408,10 @@ void printMenu() {
   Serial.println("  3  Buzz, then two clicks (repeating)");
   Serial.println("  4  Hold target amplitude (auto strength, needs accelerometer)");
   Serial.println("  5  Double click, triple click, alert, ramp down (repeating)");
+  Serial.println("  6  Cover mode: buzz only while the cover is on");
+  Serial.print("Cover: ");
+  Serial.print(coverState ? "detected" : "NOT detected");
+  Serial.println("   (modes 1-5 and the sweep need it on, and stop if it comes off)");
   Serial.println("r / e  start / end recording the accelerometer");
 }
 
@@ -399,6 +427,7 @@ void runMode(char c) {
     case '3': modeBuzzThenClicks(); break;
     case '4': modeHoldAmplitude();  break;
     case '5': modeEffectSequence(); break;
+    case '6': coverModeRunning = true; modeCoverBuzz(); coverModeRunning = false; break;
   }
   accelStop();
 
@@ -429,7 +458,9 @@ void loop() {
   serviceTemperature();
   serviceCover();
   char c = processInput(false);
-  if (c >= '1' && c <= '5') {
+  if (c >= '1' && c <= '5' && !coverState) {
+    Serial.println("No cover: put the cover on to start a mode (or use 6, cover mode).");
+  } else if (c >= '1' && c <= '6') {
     runMode(c);
     printMenu();
   } else if (c == 's') {

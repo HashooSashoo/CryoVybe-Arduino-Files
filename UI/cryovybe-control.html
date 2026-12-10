@@ -464,7 +464,7 @@
         </div>
       </section>
       <button class="stop" id="stopBtn" disabled>Stop motor</button>
-      <div class="hint">Shortcuts: <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>5</kbd> start a mode · <kbd>X</kbd> random mode · <kbd>+</kbd> <kbd>−</kbd> strength · <kbd>Space</kbd> stop · <kbd>R</kbd> start / stop recording</div>
+      <div class="hint">Shortcuts: <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>5</kbd> <kbd>6</kbd> start a mode · <kbd>X</kbd> random mode · <kbd>+</kbd> <kbd>−</kbd> strength · <kbd>Space</kbd> stop · <kbd>R</kbd> start / stop recording</div>
     </main>
 
     <aside class="side">
@@ -617,12 +617,21 @@ const MODES = {
       return 0;
     },
   },
+  6: {
+    name: 'Cover mode', desc: 'Continuous buzz only while the cover is on; pauses when it comes off.',
+    env: t => coverMissing() ? 0 : Math.min(1, t / 30),
+  },
 };
 const MODE_KEYS = Object.keys(MODES).map(Number).filter(n => MODES[n].card !== false);   // [1, 2, 3, 5]
 
 // ---------------------------------------------------------------------------
 // State
 // ---------------------------------------------------------------------------
+// Cover switch (@COVER 1/0 from src/main.cpp, on change and every 2 s)
+const COVER_STALE_MS = 5000;
+const cover = { on: false, last: 0 };
+// True only when the board has recently said the cover is off.
+function coverMissing() { return !!port && !!cover.last && now() - cover.last < COVER_STALE_MS && !cover.on; }
 const $ = id => document.getElementById(id);
 let port = null, writer = null, reader = null, keepReading = false;
 let activeMode = 0, runStart = 0, previewing = false;
@@ -680,7 +689,8 @@ function render() {
     $('nowName').firstChild.nodeValue = MODES[activeMode].name;
     const ci = custom.list[custom.idx];
     $('nowSub').textContent = (previewing ? 'Preview only, no device' : `Mode ${activeMode}`)
-      + (ci && ci.mode === activeMode ? ` · custom ${custom.idx + 1} at ${fmtHz(ci.hz)}` : '');
+      + (ci && ci.mode === activeMode ? ` · custom ${custom.idx + 1} at ${fmtHz(ci.hz)}` : '')
+      + (activeMode === 6 && coverMissing() ? ' · paused, no cover' : '');
     $('stMode').textContent = `${activeMode} · ${MODES[activeMode].name}`;
   } else {
     $('nowName').firstChild.nodeValue = 'Idle';
@@ -809,7 +819,13 @@ function handleLine(line) {
   }
   if (line.startsWith('@ACC ')) { handleAcc(line.slice(5)); return; }
   if (line.startsWith('@WAV ')) { handleWav(line.slice(5)); return; }
-  if (line.startsWith('@COVER ')) { cover.on = line.slice(7).trim() === '1'; cover.last = now(); renderCover(); return; }
+  if (line.startsWith('@COVER ')) {
+    const was = cover.on, fresh = !!cover.last;
+    cover.on = line.slice(7).trim() === '1'; cover.last = now();
+    if (fresh && was && !cover.on && activeMode !== 6) { setRandom(false); leaveCustom(); }   // firmware stops the mode
+    if (!fresh || was !== cover.on) render(); else renderCover();
+    return;
+  }
   if (line.startsWith('@TEMP ')) { handleTemp(line.slice(6)); return; }
   if (line.startsWith('@FREQ ')) { const v = parseFloat(line.slice(6)); if (!isNaN(v) && !draggingFreq) showFreq(v); return; }
   if (line.startsWith('@STR ')) { const v = parseInt(line.slice(5), 10); if (!isNaN(v) && !draggingStrength) showStrength(v); return; }
@@ -819,6 +835,10 @@ function handleLine(line) {
     const n = +m[1];
     if (MODES[n] && n !== activeMode) { activeMode = n; runStart = now(); beginSegment(n); }
     recEvent(n);
+  } else if (/^No cover:/.test(line)) {          // firmware refused to start a mode
+    setRandom(false); leaveCustom();
+    if (activeMode) { endSegment(); activeMode = 0; }
+    render();
   } else if (/^Stopped/.test(line)) {
     if (activeMode) { endSegment(); activeMode = 0; }
     recEvent(0);
@@ -1049,8 +1069,6 @@ document.querySelectorAll('.temp .units .chip').forEach(b => b.onclick = () => {
 // ---------------------------------------------------------------------------
 // Cover switch (@COVER 1/0 from src/main.cpp, on change and every 2 s)
 // ---------------------------------------------------------------------------
-const COVER_STALE_MS = 5000;
-const cover = { on: false, last: 0 };
 
 function renderCover() {
   const el = $('stCover');
@@ -1105,6 +1123,11 @@ let busy = false;
 
 async function startMode(n) {
   if (busy || n === activeMode) return;
+  if (n !== 6 && coverMissing()) {
+    log('err', 'No cover: put the cover on to start a mode (or use 6, cover mode).');
+    setRandom(false); leaveCustom();
+    return;
+  }
   busy = true;
   try {
     if (port) {

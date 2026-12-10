@@ -6,6 +6,7 @@
 #include "motor_init.h"
 #include "motor_effects.h"
 #include "accel_meter.h"
+#include "cover_sensing.h"
 
 namespace {
 
@@ -18,17 +19,22 @@ constexpr float FINE_STEP_HZ   = 2.0f;
 constexpr float OPEN_LOOP_MARGIN = 1.05f;
 
 float bestHz = 0, bestDisp = 0, resHz = 0;
+bool coverLost = false;   // set by measure() when the cover comes off mid-sweep
 
 // Buzz at full strength at hz (0 = closed loop) and return one clean
 // accelerometer reading. The first reading after a change mixes old and
 // new, so it is skipped.
+// Refuses (and sets coverLost) if the cover is off, so the sweep never buzzes
+// without it.
 bool measure(float hz, AccelReading &out) {
+  if (!isCoverDetected()) { stopMotor(); coverLost = true; return false; }
   setDriveFrequency(hz);
   startBuzz(127);
   AccelReading r;
   uint32_t startSeq = accelLatest(r) ? r.seq : 0;
   unsigned long t0 = millis();
   while (millis() - t0 < 2000) {
+    if (!isCoverDetected()) { stopMotor(); coverLost = true; return false; }
     accelIdle(5);
     if (accelLatest(r) && r.seq >= startSeq + 2) { out = r; return true; }
   }
@@ -53,11 +59,24 @@ void printPoint(const char *label, float hz, const AccelReading &r) {
 
 }  // namespace
 
+// Ends the sweep after the cover came off: keeps the previous drive and results.
+float sweepStoppedForCover(float prevHz, float pBest, float pDisp, float pRes) {
+  stopMotor();
+  accelStop();
+  bestHz = pBest; bestDisp = pDisp; resHz = pRes;
+  Serial.println("Cover not detected: resonance sweep stopped, keeping the previous drive.");
+  Serial.println("Put the cover on and press s to run it.");
+  return prevHz;
+}
+
 float findBestDrive() {
   AccelReading r;
+  const float prevHz = driveFrequency(), pBest = bestHz, pDisp = bestDisp, pRes = resHz;
+  coverLost = false;
   bestHz = 0; bestDisp = 0; resHz = 0;
   accelStart();
   if (!measure(0, r)) {
+    if (coverLost) return sweepStoppedForCover(prevHz, pBest, pDisp, pRes);
     stopMotor();
     accelStop();
     Serial.println("No accelerometer readings: using closed loop (chip tracks resonance).");
@@ -69,7 +88,7 @@ float findBestDrive() {
   float olHz = 0, olDisp = 0, olFreq = 0;
   bool saturated = false;
   for (float hz = SWEEP_MIN_HZ; hz <= SWEEP_MAX_HZ + 0.1f; hz += COARSE_STEP_HZ) {
-    if (!measure(hz, r)) continue;
+    if (!measure(hz, r)) { if (coverLost) return sweepStoppedForCover(prevHz, pBest, pDisp, pRes); continue; }
     printPoint("  open loop ", driveFrequency(), r);
     saturated |= r.maxG >= 15.5f;
     if (r.dispFUm > olDisp) { olDisp = r.dispFUm; olHz = hz; olFreq = r.freq; }
@@ -77,7 +96,7 @@ float findBestDrive() {
   float centre = olHz;
   for (float hz = centre - FINE_SPAN_HZ; hz <= centre + FINE_SPAN_HZ + 0.1f; hz += FINE_STEP_HZ) {
     if (hz < SWEEP_MIN_HZ || hz > SWEEP_MAX_HZ || fabsf(hz - centre) < 0.1f) continue;
-    if (!measure(hz, r)) continue;
+    if (!measure(hz, r)) { if (coverLost) return sweepStoppedForCover(prevHz, pBest, pDisp, pRes); continue; }
     printPoint("  open loop ", driveFrequency(), r);
     saturated |= r.maxG >= 15.5f;
     if (r.dispFUm > olDisp) { olDisp = r.dispFUm; olHz = hz; olFreq = r.freq; }
@@ -88,7 +107,7 @@ float findBestDrive() {
   if (measure(0, r)) {
     printPoint("  closed loop (tracks resonance)", 0, r);
     clDisp = r.dispFUm; clFreq = r.freq;
-  }
+  } else if (coverLost) return sweepStoppedForCover(prevHz, pBest, pDisp, pRes);
   stopMotor();
   accelStop();
 
