@@ -1,6 +1,7 @@
 
 #include <Arduino.h>
 
+// here this is pin A5
 const int coverPin = 5;
 
 bool previousCoverState = false;
