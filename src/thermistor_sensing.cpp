@@ -1,46 +1,23 @@
-#include <Arduino.h>
+// Temperature sensing. See thermistor_sensing.h.
 
-// ================== RTD HARDWARE SELECT ==================
-// Uncomment to read the RTD through an Adafruit MAX31865 breakout (recommended).
-// Leave commented to read the RTD through a voltage divider on RTD_PIN.
-// #define USE_MAX31865
+#include <Arduino.h>
+#include "thermistor_sensing.h"
 
 #ifdef USE_MAX31865
 #include <Adafruit_MAX31865.h>   // PlatformIO: adafruit/Adafruit MAX31865 library
-#endif
-
-// ================== SHARED ==================
-const float ADC_MAX   = 4095.0;  // 12-bit ADC
-const int   N_SAMPLES = 64;      // readings averaged per measurement
-
-// ================== NTC THERMISTOR ==================
-const int   NTC_PIN       = A0;
-const float NTC_R_FIXED   = 4700.0;   // measure yours with a multimeter (same resistor as the RTD)
-const float NTC_R_NOMINAL = 10000.0;  // thermistor resistance at 25 °C
-const float NTC_BETA      = 3892.0;   // from the thermistor's datasheet
-const float NTC_T_NOMINAL = 298.15;   // 25 °C in Kelvin
-
-// ================== RTD (YAGEO Nexensos M310) ==================
-const float RTD_R0 = 100.0;           // 100 for Pt100, 1000 for Pt1000 (resistance at 0 °C)
-const float CVD_A  = 3.9083e-3;       // IEC 60751 Callendar-Van Dusen coefficients
-const float CVD_B  = -5.775e-7;
-
-#ifdef USE_MAX31865
-const int   MAX_CS   = 10;            // chip-select pin, hardware SPI for the rest
-const float MAX_RREF = 430.0;         // reference resistor on the board: 430 (Pt100) or 4300 (Pt1000)
 Adafruit_MAX31865 rtdAmp(MAX_CS);
-#else
-const int   RTD_PIN     = A0;          // same pin as the NTC: connect one sensor at a time
-const float RTD_R_FIXED = 4700.0;     // measure yours. 4.7k keeps Pt100 current ~0.7 mA at 3.3 V
-                                      // (datasheet: 0.3-1 mA for Pt100). Coarse (~few °C per ADC
-                                      // step); use the MAX31865 for real accuracy.
 #endif
 
-// ================== MENU STATE ==================
-enum Mode { MODE_NTC, MODE_RTD, MODE_BOTH };
-Mode mode = MODE_NTC;                 // starts in NTC mode
+ThermistorMode thermistorMode = MODE_NTC;
 bool useFahrenheit = true;            // your original script printed °F
-bool debugRaw = true;                 // print raw ADC + resistance (toggle with 'd')
+bool debugRaw = true;
+
+void initThermistor() {
+  analogReadResolution(12);
+#ifdef USE_MAX31865
+  rtdAmp.begin(MAX31865_2WIRE);       // M310 has 2 leads; use 3WIRE/4WIRE if you extend it that way
+#endif
+}
 
 // ---------------------------------------------------------------
 float readAdcAvg(int pin) {
@@ -125,7 +102,7 @@ void printDebug(const char *label, int pin, float rFixed) {
   else          Serial.println(r, 1);
 }
 
-void printMenu() {
+void printThermistorMenu() {
   Serial.println();
   Serial.println(F("------ Temperature sensor menu ------"));
   Serial.println(F("  1  NTC thermistor"));
@@ -142,47 +119,21 @@ void printMenu() {
   Serial.println(F("-------------------------------------"));
 }
 
-void handleSerial() {
+void handleThermistorSerial() {
   while (Serial.available()) {
     char ch = Serial.read();
     switch (ch) {
-      case '1': mode = MODE_NTC;  Serial.println(F("Mode: NTC"));  break;
-      case '2': mode = MODE_RTD;  Serial.println(F("Mode: RTD"));  break;
-      case '3': mode = MODE_BOTH; Serial.println(F("Mode: both")); break;
+      case '1': thermistorMode = MODE_NTC;  Serial.println(F("Mode: NTC"));  break;
+      case '2': thermistorMode = MODE_RTD;  Serial.println(F("Mode: RTD"));  break;
+      case '3': thermistorMode = MODE_BOTH; Serial.println(F("Mode: both")); break;
       case 'c': case 'C': useFahrenheit = false; Serial.println(F("Units: °C")); break;
       case 'f': case 'F': useFahrenheit = true;  Serial.println(F("Units: °F")); break;
       case 'd': case 'D':
         debugRaw = !debugRaw;
         Serial.println(debugRaw ? F("Debug: on") : F("Debug: off"));
         break;
-      case 'm': case 'M': case '?': printMenu(); break;
+      case 'm': case 'M': case '?': printThermistorMenu(); break;
       default: break;                 // ignore newlines and anything else
     }
   }
-}
-
-void setup() {
-  Serial.begin(115200);
-  analogReadResolution(12);
-#ifdef USE_MAX31865
-  rtdAmp.begin(MAX31865_2WIRE);       // M310 has 2 leads; use 3WIRE/4WIRE if you extend it that way
-#endif
-  delay(500);
-  printMenu();
-}
-
-void loop() {
-  handleSerial();
-
-  if (mode == MODE_NTC || mode == MODE_BOTH) printReading("ntc", readNtcC());
-  if (mode == MODE_RTD || mode == MODE_BOTH) printReading("rtd", readRtdC());
-
-  if (debugRaw) {
-    if (mode == MODE_NTC || mode == MODE_BOTH) printDebug("ntc", NTC_PIN, NTC_R_FIXED);
-#ifndef USE_MAX31865
-    if (mode == MODE_RTD || mode == MODE_BOTH) printDebug("rtd", RTD_PIN, RTD_R_FIXED);
-#endif
-  }
-
-  delay(100);
 }

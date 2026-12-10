@@ -23,12 +23,16 @@
 // Library effects (clicks, mode 5) always play at resonance, whatever f says. Strength
 // starts at 100%; the voltage limits in motor_init.cpp set what 100% means.
 // While a mode runs, the LSM6DSOX (if connected) streams @ACC / @WAV readings.
+// The NTC thermistor (thermistor_sensing.cpp) is read every TEMP_PERIOD_MS,
+// running or not, and sent as "@TEMP ntc=<°C>" ("nan" on a sensor error) for
+// the control panel. The thermistor's own text menu is not used here.
 
 #include <Arduino.h>
 #include "motor_init.h"
 #include "motor_effects.h"
 #include "accel_meter.h"
 #include "resonance_sweep.h"
+#include "thermistor_sensing.h"
 
 // ---- Timing for the modes (tweak to taste) ----
 const uint16_t CLICK_GAP_MS    = 150;   // mode 2: pause between clicks
@@ -51,6 +55,20 @@ uint8_t strengthPct = START_STRENGTH;
 bool buzzActive = false;                // true while a mode wants a continuous buzz
 
 void printMenu();
+
+// ---- Temperature ----
+const uint16_t TEMP_PERIOD_MS = 500;
+unsigned long lastTempMs = 0;
+
+// Reads the NTC and reports it every TEMP_PERIOD_MS. Call often.
+void serviceTemperature() {
+  if (millis() - lastTempMs < TEMP_PERIOD_MS) return;
+  lastTempMs = millis();
+  float c = readNtcC();
+  Serial.print("@TEMP ntc=");             // for the control panel (°C)
+  if (isnan(c)) Serial.println("nan");
+  else Serial.println(c, 2);
+}
 
 // ---- Strength helpers ----
 
@@ -184,6 +202,7 @@ char processInput(bool running) {
 }
 
 bool stopRequested() {
+  serviceTemperature();
   return processInput(true) == 'x';
 }
 
@@ -369,6 +388,7 @@ void setup() {
   }
   Serial.println("DRV2605L ready.");
   initAccel();
+  initThermistor();
   runSweep();
   Serial.print("@STR ");
   Serial.println(strengthPct);
@@ -377,6 +397,7 @@ void setup() {
 
 void loop() {
   accelService();                       // keeps recording while idle
+  serviceTemperature();
   char c = processInput(false);
   if (c >= '1' && c <= '5') {
     runMode(c);

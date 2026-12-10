@@ -207,6 +207,14 @@
   .stat { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
   .stat:last-child { border-bottom: none; padding-bottom: 0; }
   .stat b { font-weight: 500; font-size: 14px; }
+  .temp { margin-top: 14px; padding: 16px 20px; }
+  .temp-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .temp-row { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 12px; }
+  .temp .big { font-size: 38px; }
+  .temp .units { display: flex; gap: 6px; }
+  .temp .units .chip.on { border-color: var(--ice); color: var(--ice); }
+  #tHist { display: block; width: 100%; height: 56px; margin-top: 12px; }
+  .temp-foot { display: flex; justify-content: space-between; font-size: 11px; color: var(--faint); margin-top: 4px; font-family: "JetBrains Mono", monospace; }
   .stat .mono { font-family: "JetBrains Mono", monospace; }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
 
@@ -466,6 +474,18 @@
         <div class="stat"><span class="label">Run time</span><b class="mono" id="stTime">00:00.0</b></div>
         <div class="stat"><span class="label">Calibration</span><b id="stCal">—</b></div>
       </section>
+      <section class="card temp">
+        <div class="temp-head">
+          <span class="label">Temperature · NTC</span>
+          <span class="mstate" id="tState"><span class="dot"></span><span id="tStateText">Connect to measure</span></span>
+        </div>
+        <div class="temp-row">
+          <div class="big"><span id="tVal">—</span><small id="tUnit">°C</small></div>
+          <div class="units"><button class="chip" data-u="C">°C</button><button class="chip" data-u="F">°F</button></div>
+        </div>
+        <canvas id="tHist" aria-label="Temperature over the last 2 minutes"></canvas>
+        <div class="temp-foot"><span>last 2 min</span><span id="tMinMax"></span></div>
+      </section>
       <section class="card rec">
         <div class="rec-head">
           <span class="label">Recorder</span>
@@ -676,6 +696,7 @@ function render() {
   else { st.textContent = 'Ready'; st.className = ''; }
   renderMeas();
   renderRec();
+  renderTemp();
 }
 
 // ---------------------------------------------------------------------------
@@ -786,6 +807,7 @@ function handleLine(line) {
   }
   if (line.startsWith('@ACC ')) { handleAcc(line.slice(5)); return; }
   if (line.startsWith('@WAV ')) { handleWav(line.slice(5)); return; }
+  if (line.startsWith('@TEMP ')) { handleTemp(line.slice(6)); return; }
   if (line.startsWith('@FREQ ')) { const v = parseFloat(line.slice(6)); if (!isNaN(v) && !draggingFreq) showFreq(v); return; }
   if (line.startsWith('@STR ')) { const v = parseInt(line.slice(5), 10); if (!isNaN(v) && !draggingStrength) showStrength(v); return; }
   log('rx', line);
@@ -969,6 +991,57 @@ function setUiStrength(v) { showStrength(v); queueStrength(); }
 strengthEl.addEventListener('input', () => { draggingStrength = true; setUiStrength(+strengthEl.value); });
 strengthEl.addEventListener('change', () => { draggingStrength = false; setUiStrength(+strengthEl.value); });
 showStrength(100);
+
+// ---------------------------------------------------------------------------
+// Temperature (@TEMP ntc=<°C> lines from src/main.cpp, about twice a second)
+// ---------------------------------------------------------------------------
+const TEMP_SPAN_MS = 120000, TEMP_STALE_MS = 2000, TEMP_UNIT_KEY = 'cryovybe.tempUnit';
+const temp = { hist: [], last: 0, err: false, unit: 'C' };
+try { if (localStorage.getItem(TEMP_UNIT_KEY) === 'F') temp.unit = 'F'; } catch (_) {}
+const toUnit = c => temp.unit === 'F' ? c * 9 / 5 + 32 : c;
+
+function handleTemp(body) {
+  const m = body.match(/ntc=(\S+)/);
+  if (!m) return;
+  const c = parseFloat(m[1]), t = now();
+  temp.last = t;
+  temp.err = !isFinite(c);
+  if (!temp.err) temp.hist.push({ t, c });
+  while (temp.hist.length && temp.hist[0].t < t - TEMP_SPAN_MS) temp.hist.shift();
+  renderTemp();
+}
+
+function renderTemp() {
+  const fresh = port && temp.last && now() - temp.last < TEMP_STALE_MS;
+  const st = $('tState');
+  if (!port) { st.className = 'mstate'; $('tStateText').textContent = 'Connect to measure'; }
+  else if (!fresh) { st.className = 'mstate wait'; $('tStateText').textContent = 'Waiting for readings'; }
+  else if (temp.err) { st.className = 'mstate off'; $('tStateText').textContent = 'Sensor error'; }
+  else { st.className = 'mstate live'; $('tStateText').textContent = 'Live'; }
+
+  const u = '°' + temp.unit, lastC = temp.hist.length ? temp.hist[temp.hist.length - 1].c : NaN;
+  $('tUnit').textContent = u;
+  $('tVal').textContent = fresh && !temp.err && isFinite(lastC) ? toUnit(lastC).toFixed(1) : '—';
+  document.querySelectorAll('.temp .units .chip').forEach(b => b.classList.toggle('on', b.dataset.u === temp.unit));
+
+  const { g, w, h } = prep($('tHist'));
+  const pts = temp.hist.filter(p => p.t >= now() - TEMP_SPAN_MS);
+  if (!pts.length) { $('tMinMax').textContent = ''; return; }
+  let lo = Infinity, hi = -Infinity;
+  for (const p of pts) { const v = toUnit(p.c); if (v < lo) lo = v; if (v > hi) hi = v; }
+  $('tMinMax').textContent = `${lo.toFixed(1)} – ${hi.toFixed(1)} ${u}`;
+  if (hi - lo < 1) { const m = (hi + lo) / 2; lo = m - 0.5; hi = m + 0.5; }
+  const t1 = now(), X = t => (1 - (t1 - t) / TEMP_SPAN_MS) * w, Y = v => 4 + (hi - v) / (hi - lo) * (h - 8);
+  g.beginPath();
+  pts.forEach((p, i) => i ? g.lineTo(X(p.t), Y(toUnit(p.c))) : g.moveTo(X(p.t), Y(toUnit(p.c))));
+  g.strokeStyle = '#8eeaff'; g.lineWidth = 1.6; g.lineJoin = 'round'; g.stroke();
+}
+
+document.querySelectorAll('.temp .units .chip').forEach(b => b.onclick = () => {
+  temp.unit = b.dataset.u;
+  try { localStorage.setItem(TEMP_UNIT_KEY, temp.unit); } catch (_) {}
+  renderTemp();
+});
 
 // ---------------------------------------------------------------------------
 // Drive frequency (f<Hz> commands, f0 = closed loop; firmware replies with @FREQ)
@@ -2064,7 +2137,7 @@ function frame() {
     $('cmCd').textContent = (left / 1000).toFixed(1) + ' s';
     $('cmBar').style.width = (100 - left / CUSTOM_MS * 100) + '%';
   }
-  if (tNow - lastMeasUi > 250) { lastMeasUi = tNow; renderMeas(); }
+  if (tNow - lastMeasUi > 250) { lastMeasUi = tNow; renderMeas(); renderTemp(); }
   if (rec.on) renderRecLive();
   requestAnimationFrame(frame);
 }
