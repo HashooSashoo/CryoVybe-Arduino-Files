@@ -19,22 +19,22 @@ constexpr float FINE_STEP_HZ   = 2.0f;
 constexpr float OPEN_LOOP_MARGIN = 1.05f;
 
 float bestHz = 0, bestDisp = 0, resHz = 0;
-bool coverLost = false;   // set by measure() when the cover comes off mid-sweep
+bool coverLost = false;   // set by measure() when cover sensing stops the motor
 
 // Buzz at full strength at hz (0 = closed loop) and return one clean
 // accelerometer reading. The first reading after a change mixes old and
 // new, so it is skipped.
-// Refuses (and sets coverLost) if the cover is off, so the sweep never buzzes
-// without it.
+// Refuses (and sets coverLost) if cover sensing is on and the cover is off,
+// so the sweep never buzzes then.
 bool measure(float hz, AccelReading &out) {
-  if (!isCoverDetected()) { stopMotor(); coverLost = true; return false; }
+  if (!coverAllowsMotor()) { stopMotor(); coverLost = true; return false; }
   setDriveFrequency(hz);
   startBuzz(127);
   AccelReading r;
   uint32_t startSeq = accelLatest(r) ? r.seq : 0;
   unsigned long t0 = millis();
   while (millis() - t0 < 2000) {
-    if (!isCoverDetected()) { stopMotor(); coverLost = true; return false; }
+    if (!coverAllowsMotor()) { stopMotor(); coverLost = true; return false; }
     accelIdle(5);
     if (accelLatest(r) && r.seq >= startSeq + 2) { out = r; return true; }
   }
@@ -59,7 +59,7 @@ void printPoint(const char *label, float hz, const AccelReading &r) {
 
 }  // namespace
 
-// Ends the sweep after the cover came off: keeps the previous drive and results.
+// Ends the sweep when cover sensing found no cover: keeps the previous drive and results.
 float sweepStoppedForCover(float prevHz, float pBest, float pDisp, float pRes) {
   stopMotor();
   accelStop();

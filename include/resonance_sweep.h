@@ -10,8 +10,8 @@
 //      (warming up, cooling down, a different strap tension)
 // Takes about 20 s, blocking. The motor is stopped afterwards.
 // Returns the frequency to pass to setDriveFrequency(): 0 = closed loop.
-// Without an accelerometer it returns 0 straight away. If the cover is off
-// (or comes off) it stops the motor and returns the drive that was set before.
+// Without an accelerometer it returns 0 straight away. If cover sensing is on
+// and the cover is off (or comes off), it stops the motor and returns the drive that was set before.
 float findBestDrive();
 
 // Result of the last findBestDrive(), for the menu

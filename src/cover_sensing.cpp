@@ -6,6 +6,8 @@
 // here this is pin D5 (digital 5)
 const int coverPin = 5;   // external linkage via the extern declaration in the header
 
+bool coverSensingEnabled = false;
+
 bool previousCoverState = false;
 bool firstReading = true;
 
@@ -18,6 +20,10 @@ void setupCoverSensor() {
 bool isCoverDetected() {
     // LOW = pressed, HIGH = not pressed
     return digitalRead(coverPin) == LOW;
+}
+
+bool coverAllowsMotor() {
+    return !coverSensingEnabled || isCoverDetected();
 }
 
 // Print cover status when it changes
