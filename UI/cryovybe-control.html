@@ -150,6 +150,25 @@
   .random .rbar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, var(--ice2), var(--ice)); }
   .random:not(.on) .rbar, .random:not(.on) .cd { visibility: hidden; }
   .random.on { border-color: rgba(142,234,255,.6); box-shadow: 0 0 0 1px rgba(142,234,255,.25), 0 10px 40px rgba(77,157,255,.2); }
+  /* ---------- Custom modes ---------- */
+  .custom { margin-top: 14px; padding: 16px 20px; }
+  .custom-add { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-top: 10px; }
+  .custom-add .ctl input {
+    font: inherit; font-size: 12.5px; color: var(--text); background: #0b1324; width: 7.5em;
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px;
+  }
+  .custom-add .ctl input:focus-visible { outline: 2px solid var(--ice); outline-offset: 1px; }
+  .custom-add .ctl input:disabled { opacity: .4; }
+  .custom-add .chk { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--mute); padding-bottom: 6px; cursor: pointer; }
+  .custom-list { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+  .custom-list:empty::before { content: "No custom modes yet. Pick a mode and a frequency, then Add."; font-size: 12.5px; color: var(--faint); }
+  .citem { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+  .citem .n { font-family: "JetBrains Mono", monospace; font-size: 11px; color: var(--mute); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; }
+  .citem .t { flex: 1; min-width: 0; font-size: 13.5px; }
+  .citem .t small { color: var(--mute); font-size: 12px; margin-left: 6px; }
+  .citem.active { border-color: rgba(142,234,255,.6); background: rgba(142,234,255,.08); }
+  .citem.active .n { color: #04101f; background: var(--ice); border-color: var(--ice); }
+  .custom .random { margin-top: 12px; padding: 10px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; }
   .switch { position: relative; width: 44px; height: 24px; flex: none; }
   .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
   .switch span { position: absolute; inset: 0; border-radius: 999px; background: rgba(150,200,255,.15); border: 1px solid var(--line); transition: background .2s; pointer-events: none; }
@@ -162,6 +181,8 @@
   .strength { margin-top: 14px; padding: 16px 20px 14px; }
   .strength-head { display: flex; justify-content: space-between; align-items: baseline; }
   .strength-head b { font-family: "JetBrains Mono", monospace; font-weight: 500; font-size: 22px; color: var(--ice); }
+  .freq-acts { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .freq-acts .chip.on { border-color: var(--ice); color: var(--ice); }
   .strength-foot { display: flex; justify-content: space-between; gap: 10px; font-size: 11px; color: var(--faint); margin-top: 6px; }
   input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; background: transparent; margin: 8px 0 0; cursor: pointer; }
   input[type=range]:focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; border-radius: 8px; }
@@ -298,6 +319,7 @@
   .ctl select:focus-visible { outline: 2px solid var(--ice); outline-offset: 1px; }
   .ctl.range { min-width: 150px; flex: 1; max-width: 240px; }
   .ctl.range input { margin: 0; height: 22px; }
+  .ctl.range.off { opacity: .4; }
   .ctl.range .label b { color: var(--ice); font-weight: 500; letter-spacing: 0; text-transform: none; font-family: "JetBrains Mono", monospace; }
   .ana-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px 16px; margin-top: 16px; }
   .ana-stats div { display: flex; flex-direction: column; gap: 4px; }
@@ -393,10 +415,45 @@
         </span>
         <span class="cd" id="randomCd"></span>
       </label>
+      <section class="card custom" id="customCard">
+        <div class="label">Custom modes</div>
+        <div class="custom-add">
+          <label class="ctl"><span class="label">Mode</span>
+            <select id="cmMode">
+              <option value="1">1 · Continuous buzz</option>
+              <option value="2">2 · Strong clicks (always at resonance)</option>
+              <option value="3">3 · Buzz + double click</option>
+              <option value="4">4 · Hold target amplitude</option>
+            </select></label>
+          <label class="ctl"><span class="label">Frequency (Hz)</span>
+            <input type="number" id="cmHz" min="50" max="300" step="1" value="170"></label>
+          <label class="chk"><input type="checkbox" id="cmRes">Resonance</label>
+          <button class="chip pri" id="cmAdd">Add</button>
+        </div>
+        <div class="custom-list" id="cmList"></div>
+        <label class="random" id="cmLoopCard">
+          <span class="switch"><input type="checkbox" id="cmLoop"><span></span></span>
+          <span class="txt">
+            <b>Loop custom modes</b>
+            <small>Every 5 s, move on to the next custom mode</small>
+            <span class="rbar"><i id="cmBar"></i></span>
+          </span>
+          <span class="cd" id="cmCd"></span>
+        </label>
+      </section>
       <section class="card strength">
         <div class="strength-head"><label class="label" for="strength">Strength</label><b id="strVal">100%</b></div>
         <input type="range" id="strength" min="0" max="100" step="5" value="100">
         <div class="strength-foot"><span>Off</span><span>Clicks step through 30 · 60 · 80 · 100%</span><span>Max</span></div>
+      </section>
+      <section class="card strength">
+        <div class="strength-head"><label class="label" for="freq">Drive frequency</label><b id="freqVal">—</b></div>
+        <input type="range" id="freq" min="50" max="300" step="1" value="170">
+        <div class="strength-foot"><span>50 Hz</span><span>Applies live to buzzes (modes 1, 3, 4); clicks always play at resonance</span><span>300 Hz</span></div>
+        <div class="freq-acts">
+          <button class="chip" id="freqRes" title="Closed loop: the driver chip follows the motor's resonance">Track resonance</button>
+          <button class="chip" id="freqSweep" title="Re-run the resonance sweep (about 20 s, only while no mode is running)">Re-run sweep</button>
+        </div>
       </section>
       <button class="stop" id="stopBtn" disabled>Stop motor</button>
       <div class="hint">Shortcuts: <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>5</kbd> start a mode · <kbd>X</kbd> random mode · <kbd>+</kbd> <kbd>−</kbd> strength · <kbd>Space</kbd> stop · <kbd>R</kbd> start / stop recording</div>
@@ -466,7 +523,9 @@
         <select id="anaFmax"><option value="0">Full</option><option value="500">500 Hz</option><option value="300">300 Hz</option><option value="150">150 Hz</option><option value="60">60 Hz</option></select></label>
       <label class="ctl"><span class="label">Colors</span>
         <select id="anaCmap"><option value="ice">Ice</option><option value="magma">Magma</option><option value="gray">Gray</option></select></label>
-      <label class="ctl range"><span class="label">Range <b id="anaRangeVal">70 dB</b></span>
+      <label class="ctl"><span class="label">Scale</span>
+        <select id="anaScale"><option value="db">dB (log)</option><option value="lin">Linear</option></select></label>
+      <label class="ctl range" id="anaRangeCtl"><span class="label">Range <b id="anaRangeVal">70 dB</b></span>
         <input type="range" id="anaRange" min="30" max="120" step="5" value="70"></label>
       <button class="chip" id="anaReset">Reset zoom</button>
     </div>
@@ -521,8 +580,11 @@ const MODES = {
       return Math.max(click(p - c1), click(p - c2));
     },
   },
-  // Firmware mode 4 (hold target amplitude) has no card here; this pattern
-  // is firmware mode 5.
+  // Firmware mode 4 has no card (it runs from custom modes); MODES[5] is firmware mode 5.
+  4: {
+    name: 'Hold target amplitude', desc: 'Continuous buzz that adjusts its own strength.', card: false,
+    env: t => Math.min(1, t / 30),
+  },
   5: {
     name: 'Effect sequence', desc: 'Double click, triple click, 750 ms alert, long smooth ramp down, repeating.',
     env: t => {
@@ -535,7 +597,7 @@ const MODES = {
     },
   },
 };
-const MODE_KEYS = Object.keys(MODES).map(Number);   // [1, 2, 3, 5]
+const MODE_KEYS = Object.keys(MODES).map(Number).filter(n => MODES[n].card !== false);   // [1, 2, 3, 5]
 
 // ---------------------------------------------------------------------------
 // State
@@ -585,7 +647,7 @@ for (const n of MODE_KEYS) {
   const b = document.createElement('button');
   b.className = 'mode'; b.dataset.mode = n;
   b.innerHTML = `<span class="key">${n}</span>${glyph(n)}<h3>${MODES[n].name}</h3><p>${MODES[n].desc}</p>`;
-  b.addEventListener('click', () => startMode(n));
+  b.addEventListener('click', () => { leaveCustom(); startMode(n); });
   modesEl.appendChild(b);
 }
 
@@ -595,7 +657,9 @@ function render() {
   $('previewBadge').classList.toggle('show', previewing && !!activeMode);
   if (activeMode) {
     $('nowName').firstChild.nodeValue = MODES[activeMode].name;
-    $('nowSub').textContent = previewing ? 'Preview only, no device' : `Mode ${activeMode}`;
+    const ci = custom.list[custom.idx];
+    $('nowSub').textContent = (previewing ? 'Preview only, no device' : `Mode ${activeMode}`)
+      + (ci && ci.mode === activeMode ? ` · custom ${custom.idx + 1} at ${fmtHz(ci.hz)}` : '');
     $('stMode').textContent = `${activeMode} · ${MODES[activeMode].name}`;
   } else {
     $('nowName').firstChild.nodeValue = 'Idle';
@@ -722,6 +786,7 @@ function handleLine(line) {
   }
   if (line.startsWith('@ACC ')) { handleAcc(line.slice(5)); return; }
   if (line.startsWith('@WAV ')) { handleWav(line.slice(5)); return; }
+  if (line.startsWith('@FREQ ')) { const v = parseFloat(line.slice(6)); if (!isNaN(v) && !draggingFreq) showFreq(v); return; }
   if (line.startsWith('@STR ')) { const v = parseInt(line.slice(5), 10); if (!isNaN(v) && !draggingStrength) showStrength(v); return; }
   log('rx', line);
   let m;
@@ -906,6 +971,44 @@ strengthEl.addEventListener('change', () => { draggingStrength = false; setUiStr
 showStrength(100);
 
 // ---------------------------------------------------------------------------
+// Drive frequency (f<Hz> commands, f0 = closed loop; firmware replies with @FREQ)
+// ---------------------------------------------------------------------------
+const freqEl = $('freq'), FREQ_MIN = 50, FREQ_MAX = 300;
+let draggingFreq = false, freqTimer = null, freqLastSent = 0, uiFreq = null;
+
+// hz: the frequency the firmware reports (0 = closed loop), or null if unknown.
+function showFreq(hz) {
+  uiFreq = hz;
+  const lin = hz > 0;
+  if (lin) freqEl.value = Math.round(hz);
+  freqEl.style.setProperty('--fill', lin ? ((hz - FREQ_MIN) / (FREQ_MAX - FREQ_MIN) * 100) + '%' : '0%');
+  $('freqVal').textContent = hz == null ? '—' : lin ? `${hz.toFixed(1)} Hz` : 'resonance';
+  $('freqRes').classList.toggle('on', hz === 0);
+}
+
+async function sendFreq(hz) {
+  if (!port) return;
+  try { await send(`f${hz}\n`, hz ? `frequency ${hz} Hz` : 'frequency: track resonance'); } catch (e) { log('err', e.message); }
+}
+
+// Send at most every 150 ms while dragging, and always the final value.
+function queueFreq(hz) {
+  clearTimeout(freqTimer);
+  const wait = Math.max(0, 150 - (now() - freqLastSent));
+  freqTimer = setTimeout(() => { freqLastSent = now(); sendFreq(hz); }, wait);
+}
+
+freqEl.addEventListener('input', () => { draggingFreq = true; showFreq(+freqEl.value); queueFreq(+freqEl.value); });
+freqEl.addEventListener('change', () => { draggingFreq = false; showFreq(+freqEl.value); queueFreq(+freqEl.value); });
+$('freqRes').onclick = () => { showFreq(0); queueFreq(0); };
+$('freqSweep').onclick = async () => {
+  if (!port) return;
+  if (activeMode) { log('err', 'Stop the running mode before re-running the sweep.'); return; }
+  try { await send('s', 're-run sweep'); } catch (e) { log('err', e.message); }
+};
+showFreq(null);
+
+// ---------------------------------------------------------------------------
 // Actions
 // ---------------------------------------------------------------------------
 let busy = false;
@@ -953,6 +1056,7 @@ function setRandom(on) {
   $('randomCard').classList.toggle('on', on);
   clearTimeout(random.timer);
   if (on) {
+    leaveCustom();
     log('sys', 'Random mode on');
     if (activeMode) scheduleRandom(); else randomStep();
   } else {
@@ -965,6 +1069,7 @@ $('randomToggle').addEventListener('change', e => setRandom(e.target.checked));
 
 async function stopMode() {
   setRandom(false);
+  leaveCustom();
   if (!activeMode) return;
   try { if (port) await send(' ', '(stop)'); } catch (e) { log('err', e.message); }
   endSegment(); activeMode = 0;
@@ -972,10 +1077,100 @@ async function stopMode() {
 }
 
 function stopPreview() {
-  if (previewing) setRandom(false);
+  if (previewing) { setRandom(false); leaveCustom(); }
   if (previewing && activeMode) { endSegment(); activeMode = 0; }
   previewing = false;
 }
+
+// ---- Custom modes: a firmware mode (1-4) run at a chosen drive frequency ----
+const CUSTOM_MS = 5000, CUSTOM_KEY = 'cryovybe.customModes';
+const custom = { list: [], idx: -1, loop: false, timer: null, next: 0 };
+const fmtHz = hz => hz ? `${hz} Hz` : 'resonance';
+
+try {
+  const saved = JSON.parse(localStorage.getItem(CUSTOM_KEY) || '[]');
+  if (Array.isArray(saved)) custom.list = saved.filter(c => c && [1, 2, 3, 4].includes(c.mode) && typeof c.hz === 'number');
+} catch (_) {}
+function saveCustom() { try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(custom.list)); } catch (_) {} }
+
+function renderCustom() {
+  const el = $('cmList');
+  el.innerHTML = '';
+  custom.list.forEach((c, i) => {
+    const row = document.createElement('div');
+    row.className = 'citem' + (i === custom.idx && activeMode === c.mode ? ' active' : '');
+    row.innerHTML = `<span class="n">C${i + 1}</span><span class="t">${MODES[c.mode].name}<small>mode ${c.mode} · ${fmtHz(c.hz)}${c.mode === 2 && c.hz ? ' (clicks ignore it)' : ''}</small></span>`
+      + `<button class="chip pri" data-a="run">Run</button><button class="chip danger" data-a="del">Delete</button>`;
+    row.querySelector('[data-a=run]').onclick = () => { if (!custom.loop) runCustom(i); else { custom.idx = i - 1; customStep(); } };
+    row.querySelector('[data-a=del]').onclick = () => {
+      custom.list.splice(i, 1);
+      if (custom.idx === i) custom.idx = -1; else if (custom.idx > i) custom.idx--;
+      if (!custom.list.length) setCustomLoop(false);
+      saveCustom(); renderCustom();
+    };
+    el.appendChild(row);
+  });
+}
+
+async function runCustom(i) {
+  const c = custom.list[i];
+  if (!c) return;
+  setRandom(false);
+  custom.idx = i;
+  if (port) { showFreq(c.hz); await sendFreq(c.hz); }   // applies live, so it can go before the mode starts
+  await startMode(c.mode);
+  render(); renderCustom();
+}
+
+function scheduleCustom() {
+  clearTimeout(custom.timer);
+  custom.next = now() + CUSTOM_MS;
+  custom.timer = setTimeout(customStep, CUSTOM_MS);
+}
+
+async function customStep() {
+  if (!custom.loop || !custom.list.length) return;
+  if (busy) { custom.timer = setTimeout(customStep, 50); return; }
+  scheduleCustom();
+  await runCustom((custom.idx + 1) % custom.list.length);
+}
+
+function setCustomLoop(on) {
+  if (on && !custom.list.length) { on = false; log('err', 'Add a custom mode first.'); }
+  const was = custom.loop;
+  custom.loop = on;
+  $('cmLoop').checked = on;
+  $('cmLoopCard').classList.toggle('on', on);
+  clearTimeout(custom.timer);
+  if (on) {
+    log('sys', 'Custom loop on');
+    custom.idx = -1;
+    customStep();
+  } else {
+    custom.next = 0;
+    if (was) log('sys', 'Custom loop off');
+  }
+}
+
+// Leaves custom mode (loop off, nothing highlighted), e.g. when a normal mode is picked.
+function leaveCustom() {
+  setCustomLoop(false);
+  if (custom.idx !== -1) { custom.idx = -1; renderCustom(); }
+}
+
+$('cmRes').addEventListener('change', e => { $('cmHz').disabled = e.target.checked; });
+$('cmAdd').onclick = () => {
+  const mode = +$('cmMode').value;
+  let hz = 0;
+  if (!$('cmRes').checked) {
+    hz = Math.round(+$('cmHz').value);
+    if (!(hz >= FREQ_MIN && hz <= FREQ_MAX)) { log('err', `Frequency must be ${FREQ_MIN}–${FREQ_MAX} Hz.`); return; }
+  }
+  custom.list.push({ mode, hz });
+  saveCustom(); renderCustom();
+};
+$('cmLoop').addEventListener('change', e => setCustomLoop(e.target.checked));
+renderCustom();
 
 $('connectBtn').onclick = () => port ? disconnect() : connect();
 $('stopBtn').onclick = stopMode;
@@ -986,7 +1181,7 @@ document.addEventListener('keydown', e => {
   if (e.key === '+' || e.key === '=') { setUiStrength(uiStrength + 10); e.preventDefault(); return; }
   if (e.key === '-' || e.key === '_') { setUiStrength(uiStrength - 10); e.preventDefault(); return; }
   if (e.key === 'x' || e.key === 'X') { setRandom(!random.on); e.preventDefault(); return; }
-  if (MODES[e.key]) { startMode(+e.key); e.preventDefault(); }
+  if (MODE_KEYS.includes(+e.key)) { leaveCustom(); startMode(+e.key); e.preventDefault(); }
   else if (e.key === ' ' || e.key === 'Escape') { stopMode(); e.preventDefault(); }
 });
 
@@ -1410,29 +1605,35 @@ function computeAna() {
     const axis = opt('anaAxis'), srcs = axis === 'all' ? [r.x, r.y, r.z] : [r[axis]];
     const psd = new Float32Array(cols * bins), db = new Float32Array(cols * bins);
     const re = new Float64Array(nfft), im = new Float64Array(nfft), acc = new Float64Array(bins);
-    let top = -Infinity;
+    let top = -Infinity, topLin = 0;
     for (let c = 0; c < cols; c++) {
       acc.fill(0);
       for (const s of srcs) addPsd(s, c * hop, nfft, r.fs, acc, re, im);
       for (let b = 0; b < bins; b++) {
         const o = c * bins + b; psd[o] = acc[b]; db[o] = toDb(acc[b]);
-        if (b > 0 && db[o] > top) top = db[o];
+        if (b > 0 && db[o] > top) { top = db[o]; topLin = acc[b]; }
       }
     }
-    ana.spec = { nfft, hop, hopWanted, cols, bins, fs: r.fs, psd, db, top };
+    ana.spec = { nfft, hop, hopWanted, cols, bins, fs: r.fs, psd, db, top, topLin };
     buildSpecImage();
     drawAna();
   }, 20);
 }
 
+const isLin = () => opt('anaScale') === 'lin';
+// Tick labels for linear PSD values (g²/Hz), which are often tiny.
+const fmtLin = (v, dec) => v === 0 ? '0' : Math.abs(v) < 1e-3 || Math.abs(v) >= 1e4 ? v.toExponential(0) : v.toFixed(dec);
+
 function buildSpecImage() {
   const s = ana.spec, lut = LUTS[opt('anaCmap')], range = +opt('anaRange'), floor = s.top - range;
+  const lin = isLin(), linK = 1 / (s.topLin || 1);
   const off = ana.off || (ana.off = document.createElement('canvas'));
   off.width = s.cols; off.height = s.bins;
   const g = off.getContext('2d'), img = g.createImageData(s.cols, s.bins), d = img.data;
   for (let c = 0; c < s.cols; c++) {
     for (let b = 0; b < s.bins; b++) {
-      let v = (s.db[c * s.bins + b] - floor) / range; v = v < 0 ? 0 : v > 1 ? 1 : v;
+      const o = c * s.bins + b;
+      let v = lin ? s.psd[o] * linK : (s.db[o] - floor) / range; v = v < 0 ? 0 : v > 1 ? 1 : v;
       const li = ((v * 255) | 0) * 3, p = ((s.bins - 1 - b) * s.cols + c) * 4;
       d[p] = lut[li]; d[p + 1] = lut[li + 1]; d[p + 2] = lut[li + 2]; d[p + 3] = 255;
     }
@@ -1593,7 +1794,11 @@ function drawAnaPsd() {
     const a = db[pk - 1], b = db[pk], c = db[pk + 1], den = a - 2 * b + c;
     if (den) peakF = (pk + 0.5 * (a - c) / den) * df;
   }
-  const yTop = Math.ceil((db[pk] + 3) / 10) * 10, range = +opt('anaRange'), yBot = yTop - range;
+  const lin = isLin(), vals = lin ? avg : db;
+  let yTop, yBot;
+  if (lin) { yBot = 0; yTop = avg[pk] * 1.1 || 1; }
+  else { yTop = Math.ceil((db[pk] + 3) / 10) * 10; yBot = yTop - +opt('anaRange'); }
+  const range = yTop - yBot;
   ana.psd = { avg, db, peakF, peakDb: db[pk], df, used, yTop, yBot };
   const X = f => PL + f / fmax * pw, Y = v => top + (yTop - Math.max(yBot, Math.min(yTop, v))) / range * ph;
 
@@ -1604,9 +1809,9 @@ function drawAnaPsd() {
   for (const v of yt.out) {
     const y = Math.round(Y(v)) + .5;
     g.strokeStyle = 'rgba(150,200,255,0.07)'; g.beginPath(); g.moveTo(PL, y); g.lineTo(w - PR, y); g.stroke();
-    g.fillText(v.toFixed(0), PL - 6, y + 3.5);
+    g.fillText(lin ? fmtLin(v, yt.dec) : v.toFixed(0), PL - 6, y + 3.5);
   }
-  g.save(); g.translate(12, top + ph / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText('dB re 1 g²/Hz', 0, 0); g.restore();
+  g.save(); g.translate(12, top + ph / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(lin ? 'PSD (g²/Hz)' : 'dB re 1 g²/Hz', 0, 0); g.restore();
   g.textAlign = 'center';
   const ft = niceTicks(0, fmax, Math.max(3, Math.floor(pw / 80)));
   for (const f of ft.out) {
@@ -1618,14 +1823,14 @@ function drawAnaPsd() {
   const fill = g.createLinearGradient(0, top, 0, bot);
   fill.addColorStop(0, 'rgba(142,234,255,.28)'); fill.addColorStop(1, 'rgba(77,157,255,0)');
   g.beginPath(); g.moveTo(X(0), bot);
-  for (let b = 0; b <= kmax + 1 && b < s.bins; b++) g.lineTo(X(b * df), Y(db[b]));
+  for (let b = 0; b <= kmax + 1 && b < s.bins; b++) g.lineTo(X(b * df), Y(vals[b]));
   g.lineTo(X(Math.min(kmax + 1, s.bins - 1) * df), bot); g.closePath();
   g.fillStyle = fill; g.fill();
   g.beginPath();
-  for (let b = 0; b <= kmax + 1 && b < s.bins; b++) b ? g.lineTo(X(b * df), Y(db[b])) : g.moveTo(X(0), Y(db[0]));
+  for (let b = 0; b <= kmax + 1 && b < s.bins; b++) b ? g.lineTo(X(b * df), Y(vals[b])) : g.moveTo(X(0), Y(vals[0]));
   g.strokeStyle = '#8eeaff'; g.lineWidth = 1.6; g.lineJoin = 'round'; g.stroke();
   // peak marker
-  const px = X(peakF), py = Y(db[pk]);
+  const px = X(peakF), py = Y(vals[pk]);
   g.fillStyle = '#ffbd72'; g.beginPath(); g.arc(px, py, 3.5, 0, Math.PI * 2); g.fill();
   g.font = '11px "JetBrains Mono", monospace'; g.textAlign = px > w - 120 ? 'right' : 'left';
   g.fillText(`${peakF.toFixed(1)} Hz`, px + (px > w - 120 ? -8 : 8), Math.max(top + 11, py - 6));
@@ -1683,7 +1888,8 @@ plotsEl.addEventListener('pointermove', e => {
     const f = (rc.height - 22 - y) / (rc.height - 26) * fmaxOf();
     const b = Math.max(0, Math.min(s.bins - 1, Math.round(f / (s.fs / s.nfft))));
     const c = Math.max(0, Math.min(s.cols - 1, Math.round(tToCol(t) - 0.5)));
-    txt += ` · f = ${f.toFixed(1)} Hz · ${s.db[c * s.bins + b].toFixed(1)} dB`;
+    const o = c * s.bins + b;
+    txt += ` · f = ${f.toFixed(1)} Hz · ` + (isLin() ? `${s.psd[o].toExponential(2)} g²/Hz` : `${s.db[o].toFixed(1)} dB`);
   }
   $('anaRead').textContent = txt;
 });
@@ -1707,6 +1913,11 @@ function resetZoom() { if (!ana.r) return; ana.view = [0, ana.r.n / ana.r.fs]; d
 for (const id of ['anaAxis', 'anaWin', 'anaOv']) $(id).addEventListener('change', computeAna);
 $('anaFmax').addEventListener('change', drawAna);
 $('anaCmap').addEventListener('change', () => { if (ana.spec) { buildSpecImage(); drawAna(); } });
+$('anaScale').addEventListener('change', () => {
+  const lin = isLin();
+  $('anaRange').disabled = lin; $('anaRangeCtl').classList.toggle('off', lin);
+  if (ana.spec) { buildSpecImage(); drawAna(); }
+});
 $('anaRange').addEventListener('input', () => {
   $('anaRangeVal').textContent = opt('anaRange') + ' dB';
   $('anaRange').style.setProperty('--fill', ((+opt('anaRange') - 30) / 90 * 100) + '%');
@@ -1847,6 +2058,11 @@ function frame() {
     const left = Math.max(0, random.next - tNow);
     $('randomCd').textContent = (left / 1000).toFixed(1) + ' s';
     $('randomBar').style.width = (100 - left / RANDOM_MS * 100) + '%';
+  }
+  if (custom.loop && custom.next) {
+    const left = Math.max(0, custom.next - tNow);
+    $('cmCd').textContent = (left / 1000).toFixed(1) + ' s';
+    $('cmBar').style.width = (100 - left / CUSTOM_MS * 100) + '%';
   }
   if (tNow - lastMeasUi > 250) { lastMeasUi = tNow; renderMeas(); }
   if (rec.on) renderRecLive();

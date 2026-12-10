@@ -7,6 +7,8 @@
 //   5                    double click, triple click, 750 ms alert, long
 //                        smooth ramp down, repeating
 //   s                    re-run the resonance sweep (when nothing is running)
+//   f + Hz + Enter       drive frequency, e.g. f150 (works any time, applies
+//                        straight away); f0 = closed loop, tracking resonance
 //   v + 0-100 + Enter    set strength in percent, e.g. v60 (works any time)
 //   a + um + Enter       target amplitude for mode 4, micrometres
 //                        peak-to-peak, e.g. a80
@@ -15,9 +17,10 @@
 //                        sample as @RAW lines (works any time, motor on or off)
 // Any other key ends the running mode and returns to this menu.
 //
-// Maximum-amplitude build: the frequency is not adjustable. At start-up a
-// resonance sweep (resonance_sweep.cpp) measures, with the accelerometer,
-// which drive moves the device the most, and every buzz uses that. Strength
+// At start-up a resonance sweep (resonance_sweep.cpp) measures, with the
+// accelerometer, which drive moves the device the most, and every buzz uses
+// that until f sets a different frequency (or s re-runs the sweep).
+// Library effects (clicks, mode 5) always play at resonance, whatever f says. Strength
 // starts at 100%; the voltage limits in motor_init.cpp set what 100% means.
 // While a mode runs, the LSM6DSOX (if connected) streams @ACC / @WAV readings.
 
@@ -97,11 +100,23 @@ void setStrength(int pct) {
   Serial.println(strengthPct);
 }
 
-// Runs the sweep and makes its result the buzz frequency.
-void runSweep() {
-  float hz = setDriveFrequency(findBestDrive());
+void reportFrequency(float hz) {
   Serial.print("@FREQ ");                 // for the control panel (0 = closed loop)
   Serial.println(hz, 1);
+}
+
+// Runs the sweep and makes its result the buzz frequency.
+void runSweep() {
+  reportFrequency(setDriveFrequency(findBestDrive()));
+}
+
+// Sets the buzz frequency by hand; applies straight away if buzzing.
+void setFrequency(int hz) {
+  float f = setDriveFrequency(hz);
+  Serial.print("Drive frequency: ");
+  if (f == 0) Serial.println("closed loop, tracking resonance");
+  else { Serial.print(f, 1); Serial.println(" Hz"); }
+  reportFrequency(f);
 }
 
 void setTarget(int um) {
@@ -113,7 +128,7 @@ void setTarget(int um) {
 
 // ---- Keystrokes ----
 
-char numberCmd = 0;                     // 'v' or 'a' while a number is typed
+char numberCmd = 0;                     // 'v', 'a' or 'f' while a number is typed
 String numberDigits;
 
 // Reads whatever has been typed. Strength commands are handled here and
@@ -135,11 +150,12 @@ char processInput(bool running) {
       numberCmd = 0;
       if (c == '\r' || c == '\n') {
         if (numberDigits.length() == 0) {
-          Serial.println("Type the letter, a number, then Enter (e.g. v60, a80).");
+          Serial.println("Type the letter, a number, then Enter (e.g. v60, a80, f150).");
         } else {
           int n = numberDigits.toInt();
           if (cmd == 'v') setStrength(n);
           if (cmd == 'a') setTarget(n);
+          if (cmd == 'f') setFrequency(n);
         }
         continue;
       }
@@ -149,6 +165,7 @@ char processInput(bool running) {
     if (c == '\r' || c == '\n') continue;
     if (c == 'v' || c == 'V') { numberCmd = 'v'; numberDigits = ""; continue; }
     if (c == 'a' || c == 'A') { numberCmd = 'a'; numberDigits = ""; continue; }
+    if (c == 'f' || c == 'F') { numberCmd = 'f'; numberDigits = ""; continue; }
     if (c == '+' || c == '=') { setStrength(strengthPct + STRENGTH_STEP); continue; }
     if (c == '-' || c == '_') { setStrength((int)strengthPct - STRENGTH_STEP); continue; }
     if (c == 'r' || c == 'R') { accelStreamStart(); continue; }
@@ -310,7 +327,8 @@ void printMenu() {
     Serial.print(resonanceHz(), 1);
     Serial.print(" Hz)");
   }
-  Serial.println("   (s to re-run the sweep)");
+  Serial.println("   (f + Hz + Enter to set, e.g. f150; f0 = resonance; s to re-run the sweep)");
+  reportFrequency(f);
   Serial.print("Target amplitude: ");
   Serial.print(targetUm);
   Serial.println(" um p-p   (a + number + Enter)");
